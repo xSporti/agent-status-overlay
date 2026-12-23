@@ -1,0 +1,13 @@
+[package]
+name = "agent-status-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+interprocess.workspace = true
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

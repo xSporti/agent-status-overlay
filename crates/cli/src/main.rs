@@ -1,0 +1,147 @@
+use agent_status_core::broker::{self, Broker};
+use agent_status_core::protocol::{Decision, Kind, Pending, suggestion_label};
+use agent_status_core::snapshot::{Card, Collector, State};
+use agent_status_core::{claude_dir, config::Config, install, now_ms};
+use std::io::Read;
+use std::process::ExitCode;
+use std::time::Duration;
+
+const HELP: &str = "agent-status: Status und Freigaben für Claude-Sitzungen
+
+  status                     aktive und kürzlich fertige Sitzungen
+  watch                      wie status, laufend
+  install | uninstall        Hook in ~/.claude/settings.json eintragen oder entfernen
+  hook                       wird von Claude Code aufgerufen
+
+Testbetrieb ohne Overlay:
+  serve                      Broker mit Fernsteuerung starten
+  pending                    offene Anfragen
+  allow <id> [nr]            erlauben, mit nr zusätzlich Vorschlag nr übernehmen
+  deny <id> [grund]          ablehnen
+  answer <id> <antwort>...   Fragen beantworten, eine Antwort pro Frage";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Fehler: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    let pipe = broker::default_pipe();
+    match args {
+        ["hook"] => {
+            // Any problem means "no opinion": Claude then asks in its own dialog.
+            let mut input = String::new();
+            if std::io::stdin().read_to_string(&mut input).is_ok()
+                && let Ok(input) = serde_json::from_str(&input)
+                && let Some(output) = broker::ask(&pipe, input)
+            {
+                println!("{output}");
+            }
+        }
+        ["status"] => print_cards(&collect(&mut Collector::new(claude_dir()), &[])),
+        ["watch"] => {
+            let mut collector = Collector::new(claude_dir());
+            loop {
+                print!("\x1b[2J\x1b[H");
+                print_cards(&collect(&mut collector, &[]));
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        ["serve"] => {
+            let broker = Broker::start(&pipe, true, || {})?;
+            println!("Testbetrieb auf {pipe}");
+            let collector = Collector::new(claude_dir());
+            loop {
+                broker.reconcile(&collector.sessions());
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        ["pending"] => broker::remote_list(&pipe)?.iter().for_each(print_pending),
+        ["allow", id] => decide(&pipe, id, Decision::Allow)?,
+        ["allow", id, index] => decide(&pipe, id, Decision::AllowAlways(index.parse()?))?,
+        ["deny", id, reason @ ..] => decide(&pipe, id, Decision::Deny(reason.join(" ")))?,
+        ["answer", id, answers @ ..] => {
+            let wanted: u64 = id.parse()?;
+            let pending = broker::remote_list(&pipe)?;
+            let request = pending.iter().find(|p| p.id == wanted).ok_or("Anfrage nicht gefunden")?;
+            let Kind::Question(questions) = request.kind() else { return Err("Anfrage ist keine Frage".into()) };
+            if questions.len() != answers.len() {
+                return Err(format!("{} Antworten erwartet", questions.len()).into());
+            }
+            let answers = questions.into_iter().map(|q| q.question).zip(answers.iter().map(|a| a.to_string()));
+            decide(&pipe, id, Decision::Answer(answers.collect()))?;
+        }
+        ["install"] => {
+            let exe = std::env::current_exe()?;
+            let exe = exe.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
+            report(install::apply(&claude_dir().join("settings.json"), Some(&exe))?);
+        }
+        ["uninstall"] => report(install::apply(&claude_dir().join("settings.json"), None)?),
+        _ => println!("{HELP}"),
+    }
+    Ok(())
+}
+
+fn report(backup: Option<std::path::PathBuf>) {
+    match backup {
+        Some(path) => println!("Geändert. Backup: {}", path.display()),
+        None => println!("Nichts zu ändern."),
+    }
+}
+
+fn decide(pipe: &str, id: &str, decision: Decision) -> Result<(), Box<dyn std::error::Error>> {
+    if broker::remote_decide(pipe, id.parse()?, decision)? {
+        println!("ok");
+        Ok(())
+    } else {
+        Err("Nicht angenommen: Anfrage erledigt, Antwort unpassend oder kein Testbetrieb".into())
+    }
+}
+
+fn collect(collector: &mut Collector, pending: &[Pending]) -> Vec<Card> {
+    let sessions = collector.sessions();
+    collector.cards(&sessions, pending, now_ms(), Config::load().finished_minutes * 60_000)
+}
+
+fn print_cards(cards: &[Card]) {
+    if cards.is_empty() {
+        println!("Keine aktive Sitzung.");
+    }
+    for card in cards {
+        let state = match card.state {
+            State::Waiting => "WARTET",
+            State::Working => "ARBEITET",
+            State::Finished => "FERTIG",
+        };
+        let seconds = card.since_ms / 1000;
+        println!("{state:<9} {} ({}, {}) seit {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
+        for (label, text) in [("Prompt", &card.prompt), ("Schritt", &card.step), ("Wartet auf", &card.waiting_for)] {
+            if let Some(text) = text {
+                println!("          {label}: {text}");
+            }
+        }
+        for agent in &card.subagents {
+            println!("          Agent {}: {} | {}", agent.kind, agent.description, agent.step.as_deref().unwrap_or("-"));
+        }
+    }
+}
+
+fn print_pending(pending: &Pending) {
+    println!("#{} {}", pending.id, pending.summary());
+    if let Kind::Question(questions) = pending.kind() {
+        for question in questions {
+            let labels: Vec<_> = question.options.iter().map(|option| option.label.as_str()).collect();
+            println!("   {} [{}]", question.question, labels.join(" | "));
+        }
+    }
+    for (index, suggestion) in pending.suggestions.iter().enumerate() {
+        println!("   ({index}) {}", suggestion_label(suggestion));
+    }
+}
