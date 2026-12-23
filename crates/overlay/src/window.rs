@@ -8,6 +8,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
     MonitorFromWindow,
 };
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -29,6 +30,42 @@ impl Window {
             DwmSetWindowAttribute(window.hwnd(), DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const round).cast(), 4);
         }
         window
+    }
+
+    /// Blurs the desktop behind the window. False if Windows does not offer it.
+    ///
+    /// The documented backdrop (DWMWA_SYSTEMBACKDROP_TYPE) turns opaque while the window is
+    /// inactive, which is nearly always the case here. This call is undocumented, so it is
+    /// looked up at runtime.
+    pub fn blur(self) -> bool {
+        #[repr(C)]
+        struct Accent {
+            state: u32,
+            flags: u32,
+            color: u32,
+            animation: u32,
+        }
+        #[repr(C)]
+        struct Attribute {
+            id: u32,
+            data: *mut Accent,
+            size: usize,
+        }
+        type SetAttribute = unsafe extern "system" fn(HWND, *mut Attribute) -> i32;
+        const WCA_ACCENT_POLICY: u32 = 19;
+        const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+
+        let mut accent = Accent { state: ACCENT_ENABLE_BLURBEHIND, flags: 0, color: 0, animation: 0 };
+        let mut attribute = Attribute { id: WCA_ACCENT_POLICY, data: &mut accent, size: size_of::<Accent>() };
+        // SAFETY: user32 is loaded in every process with a window. The signature is the one
+        // known since Windows 10, and both structs outlive the call.
+        unsafe {
+            let user32 = GetModuleHandleW(wide("user32.dll").as_ptr());
+            let Some(function) = GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr().cast()) else {
+                return false;
+            };
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, SetAttribute>(function)(self.hwnd(), &mut attribute) != 0
+        }
     }
 
     fn hwnd(self) -> HWND {
@@ -57,6 +94,9 @@ impl Window {
             // Clicks on buttons must not pull the keyboard out of the editor.
             let style = GetWindowLongPtrW(self.hwnd(), GWL_EXSTYLE);
             SetWindowLongPtrW(self.hwnd(), GWL_EXSTYLE, style | WS_EX_NOACTIVATE as isize | WS_EX_TOOLWINDOW as isize);
+            // Without this, the close button of the hidden title bar shines through the glass.
+            let style = GetWindowLongPtrW(self.hwnd(), GWL_STYLE);
+            SetWindowLongPtrW(self.hwnd(), GWL_STYLE, style & !(WS_SYSMENU as isize));
             ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE);
         }
         self.place(config);
@@ -173,6 +213,9 @@ pub fn show_project(project: &str) {
 }
 
 pub fn error_box(text: &str) {
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("agent-status").as_ptr(), MB_ICONERROR) };
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
 }

@@ -87,6 +87,28 @@ impl Pending {
         tool_summary(&self.tool_name, &self.tool_input)
     }
 
+    /// Claude's own description of a command, apart from the rest of the input. A lone
+    /// command needs no field name. Together both parts are complete, like `detail`.
+    pub fn explained(&self) -> (Option<String>, String) {
+        let mut rest = self.clone();
+        let Some(fields) = rest.tool_input.as_object_mut() else { return (None, self.detail()) };
+        if !fields.get("command").is_some_and(Value::is_string) {
+            return (None, self.detail());
+        }
+        let description = match fields.get("description") {
+            Some(Value::String(text)) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        if description.is_some() {
+            fields.shift_remove("description");
+        }
+        let detail = match fields.get("command") {
+            Some(Value::String(command)) if fields.len() == 1 => command.clone(),
+            _ => rest.detail(),
+        };
+        (description, detail)
+    }
+
     /// Everything the user approves, unshortened.
     pub fn detail(&self) -> String {
         match &self.tool_input {

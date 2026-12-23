@@ -1,6 +1,8 @@
 use agent_status_core::protocol::{Decision, Pending};
 use agent_status_core::snapshot::{Card, State};
-use agent_status_overlay::view::{Action, LOCK_MS, View, WIDTH, style};
+use agent_status_core::usage::{Usage, Window};
+use agent_status_overlay::theme::style;
+use agent_status_overlay::view::{Action, LOCK_MS, View, WIDTH};
 use eframe::egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable};
 use serde_json::{Value, json};
@@ -19,12 +21,16 @@ fn card(id: &str, state: State, pending: Vec<Pending>) -> Card {
         title: format!("Titel {id}"),
         project: "proj".into(),
         cwd: "C:\\proj".into(),
-        source: "VS Code",
+        source: "VS Code".into(),
         state,
+        fresh: true,
+        context: Some((380_000, 400_000)),
         since_ms: 65_000,
         waiting_for: None,
         prompt: Some("mach was".into()),
-        step: Some("Bash: cargo test".into()),
+        text: Some("Ich teste.".into()),
+        question: None,
+        action: Some("Tests laufen".into()),
         subagents: vec![],
         pending,
     }
@@ -46,7 +52,9 @@ fn harness(cards: Vec<Card>) -> Harness<'static, Model> {
     let mut harness = Harness::builder().with_size([WIDTH, 900.0]).build_ui_state(
         |ui, model: &mut Model| {
             style(ui.ctx());
-            let (actions, height) = model.view.show(ui, &model.cards, model.now);
+            let window = |percent, resets_at| Some(Window { percent, resets_at: Some(resets_at) });
+            let usage = Usage { fetched_at: model.now, five_hour: window(69.0, model.now + 5_400_000), seven_day: window(24.0, 1) };
+            let (actions, height) = model.view.show(ui, &model.cards, Some(&usage), model.now);
             model.actions.extend(actions);
             model.height = height;
         },
@@ -167,4 +175,61 @@ fn header_buttons_do_not_drag_the_window() {
     harness.drag_at(eframe::egui::pos2(200.0, 20.0));
     harness.run_steps(2);
     assert_eq!(harness.state().actions, [Action::Drag], "the free part of the bar does");
+}
+
+#[test]
+fn done_sessions_are_listed_opened_and_cleared() {
+    let done = |index: usize| Card { action: None, ..card(&index.to_string(), State::Done, vec![]) };
+    let mut cards = vec![card("a", State::Working, vec![])];
+    cards.extend((0..6).map(done));
+    cards[1].question = Some("Weiter?".into());
+    let mut harness = harness(cards);
+    harness.get_by_label("Weiter?");
+    harness.get_by_label("1 wartet");
+    harness.get_by_label("5 fertig");
+    assert!(harness.query_by_label("Details: Titel 5").is_none(), "only the latest are listed");
+    click(&mut harness, "Alle 6 anzeigen");
+    harness.get_by_label("Details: Titel 5");
+    assert!(harness.query_by_label("Auftrag: mach was").is_some());
+    let before = harness.get_all_by_label("Fenster zeigen").count();
+    click(&mut harness, "Details: Titel 0");
+    assert_eq!(harness.get_all_by_label("Fenster zeigen").count(), before + 1, "opened in full");
+    click(&mut harness, "Leeren");
+    assert_eq!(harness.state().actions, [Action::ClearDone]);
+}
+
+#[test]
+fn view_folds_itself_when_only_done_sessions_are_left() {
+    let mut harness = harness(vec![card("d", State::Done, vec![])]);
+    assert!(harness.query_by_label("Erledigt").is_none());
+    click(&mut harness, "+");
+    harness.get_by_label("Erledigt");
+    harness.state_mut().cards.insert(0, card("a", State::Working, vec![]));
+    harness.run_steps(3);
+    harness.state_mut().cards.remove(0);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Erledigt").is_none());
+    harness.state_mut().cards.insert(0, card("a", State::Working, vec![]));
+    harness.run_steps(3);
+    harness.get_by_label("Titel a");
+}
+
+#[test]
+fn limits_and_context_are_shown_and_old_questions_do_not_count() {
+    let mut old = card("o", State::Done, vec![]);
+    (old.question, old.fresh) = (Some("Weiter?".into()), false);
+    let harness = harness(vec![card("a", State::Working, vec![]), old]);
+    for label in ["5 Stunden 69 %", "neu in 1 h 30 min", "Kontext 380k · 95 %", "1 fertig", "Weiter?"] {
+        harness.get_by_label(label);
+    }
+    harness.get_by_label("Woche 0 %"); // Its reset has passed.
+    assert!(harness.query_by_label("1 wartet").is_none());
+}
+
+#[test]
+fn sound_can_be_muted_and_turned_on_again() {
+    let mut harness = harness(vec![card("a", State::Working, vec![])]);
+    click(&mut harness, "Ton ausschalten");
+    click(&mut harness, "Ton einschalten");
+    assert_eq!(harness.state().actions, [Action::Mute(true), Action::Mute(false)]);
 }

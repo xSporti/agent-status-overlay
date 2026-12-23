@@ -83,3 +83,16 @@ fn install_writes_a_backup_and_never_touches_invalid_files() {
     assert!(apply(&path, Some("agent-status.exe")).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ kaputt");
 }
+
+#[test]
+fn explanation_never_hides_a_field() {
+    let explained = |tool: &str, input: serde_json::Value| {
+        let hook = json!({"hook_event_name":"PermissionRequest","session_id":"s","tool_name":tool,"tool_input":input});
+        Pending::from_hook(1, &hook, 0).unwrap().explained()
+    };
+    assert_eq!(explained("Bash", json!({"command":"ls","description":"Liste"})), (Some("Liste".into()), "ls".into()));
+    let more = json!({"command":"ls","description":"Liste","dangerouslyDisableSandbox":true});
+    assert_eq!(explained("Bash", more), (Some("Liste".into()), "command: ls\ndangerouslyDisableSandbox: true".into()));
+    assert_eq!(explained("Bash", json!({"command":"ls","description":7})).1, "command: ls\ndescription: 7");
+    assert_eq!(explained("Agent", json!({"description":"a","prompt":"b"})), (None, "description: a\nprompt: b".into()));
+}

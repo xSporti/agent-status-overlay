@@ -1,10 +1,13 @@
 pub mod broker;
+pub mod chime;
 pub mod config;
+pub mod history;
 pub mod install;
 pub mod protocol;
 pub mod registry;
 pub mod snapshot;
 pub mod transcript;
+pub mod usage;
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};

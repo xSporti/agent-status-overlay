@@ -1,6 +1,7 @@
 //! Reads what a session is doing from the end of its transcript.
 
 use crate::one_line;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
@@ -8,15 +9,27 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const TAIL_BYTES: u64 = 256 * 1024;
+const TAIL_BYTES: u64 = 1024 * 1024;
 /// A subagent without a finish mark and without writes for this long counts as gone.
 const SUBAGENT_STALE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Activity {
     pub prompt: Option<String>,
-    /// Latest assistant step: a tool call or a text.
-    pub step: Option<String>,
+    /// What Claude said last in this turn, shortened to its first paragraph.
+    pub text: Option<String>,
+    /// The question that text ends with.
+    pub question: Option<String>,
+    /// The tool call after that text.
+    pub action: Option<String>,
+    pub context: Option<Context>,
+}
+
+/// How full the chat is, taken from the latest model answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Context {
+    pub tokens: u64,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +77,7 @@ impl Reader {
                 id: id.to_owned(),
                 kind: meta["agentType"].as_str().unwrap_or("agent").to_owned(),
                 description: meta["description"].as_str().unwrap_or_default().to_owned(),
-                step: self.cached(&log).step,
+                step: Some(self.cached(&log)).and_then(|activity| activity.action.or(activity.text)),
             });
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
@@ -94,8 +107,16 @@ impl Reader {
         }
         let mut activity = read_tail(path).map(|tail| parse(&tail)).unwrap_or_default();
         // The prompt of a long turn can lie before the tail.
-        if activity.prompt.is_none() {
-            activity.prompt = self.cache.get(path).and_then(|(_, _, old)| old.prompt.clone());
+        if activity.prompt.is_none()
+            && let Some((_, _, old)) = self.cache.get(path)
+        {
+            activity.prompt = old.prompt.clone();
+            if activity.text.is_none() {
+                activity.text = old.text.clone();
+            }
+        }
+        if activity.context.is_none() {
+            activity.context = self.cache.get(path).and_then(|(_, _, old)| old.context.clone());
         }
         self.cache.insert(path.to_owned(), (modified, len, activity.clone()));
         activity
@@ -117,36 +138,93 @@ fn read_tail(path: &Path) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+fn context(tail: &str) -> Option<Context> {
+    let rows = tail.lines().rev().filter(|line| line.contains(r#""type":"assistant""#));
+    rows.filter_map(|line| serde_json::from_str::<Value>(line).ok()).find_map(|row| {
+        let usage = &row["message"]["usage"];
+        let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+        let tokens = count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens");
+        // Error messages are written as answers without tokens.
+        let real = row["type"] == "assistant" && row["isSidechain"] != true && tokens > 0;
+        real.then(|| Context { tokens, model: row["message"]["model"].as_str().unwrap_or_default().to_owned() })
+    })
+}
+
 pub fn parse(tail: &str) -> Activity {
-    let mut activity = Activity::default();
+    let mut activity = Activity { context: context(tail), ..Activity::default() };
     // Cut-off first lines and half-written last lines fail to parse and are skipped.
-    for row in tail.lines().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+    let rows = tail.lines().rev().filter(|line| line.contains(r#""type":"assistant""#) || line.contains(r#""type":"user""#) || line.contains(r#""type":"last-prompt""#));
+    for row in rows.filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         let content = &row["message"]["content"];
         match row["type"].as_str() {
-            Some("assistant") if activity.step.is_none() => {
-                activity.step = content.as_array().and_then(|blocks| blocks.iter().rev().find_map(step));
+            Some("assistant") if activity.text.is_none() => {
+                for block in content.as_array().into_iter().flatten().rev() {
+                    let text = block["text"].as_str().unwrap_or_default();
+                    if block["type"] == "tool_use" && activity.action.is_none() && activity.text.is_none() {
+                        activity.action = block["name"].as_str().map(|name| tool_action(name, &block["input"]));
+                    } else if block["type"] == "text" && activity.text.is_none() {
+                        activity.text = opening(text);
+                        activity.question = closing_question(text);
+                    }
+                }
             }
-            Some("user") if activity.prompt.is_none() && row["isMeta"] != true => {
-                activity.prompt = prompt(content);
+            Some("user") if row["isMeta"] != true => {
+                // Everything before the prompt belongs to earlier turns.
+                if let Some(text) = prompt(content) {
+                    activity.prompt = Some(text);
+                    break;
+                }
+                if activity.text.is_none() && activity.action.is_none() && is_interruption(content) {
+                    activity.text = Some("Von dir abgebrochen.".into());
+                }
             }
-            Some("last-prompt") if activity.prompt.is_none() => {
-                activity.prompt = prompt(&row["lastPrompt"]);
-            }
+            Some("last-prompt") if activity.prompt.is_none() => activity.prompt = prompt(&row["lastPrompt"]),
             _ => {}
-        }
-        if activity.step.is_some() && activity.prompt.is_some() {
-            break;
         }
     }
     activity
 }
 
-fn step(block: &Value) -> Option<String> {
-    match block["type"].as_str()? {
-        "tool_use" => Some(tool_summary(block["name"].as_str()?, &block["input"])),
-        "text" => Some(one_line(block["text"].as_str()?, 160)).filter(|text| !text.is_empty()),
-        _ => None,
+fn is_interruption(content: &Value) -> bool {
+    let marked = |text: &Value| text.as_str().is_some_and(|text| text.starts_with("[Request interrupted"));
+    marked(content) || content.as_array().is_some_and(|blocks| blocks.iter().any(|block| marked(&block["text"])))
+}
+
+/// The first paragraph that says something, without Markdown.
+fn opening(text: &str) -> Option<String> {
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|part| !part.starts_with(['#', '|']) && !part.starts_with("```"))
+        .map(|part| one_line(&plain(part), 300))
+        .find(|part| !part.is_empty())
+}
+
+/// The last line, if it asks something.
+fn closing_question(text: &str) -> Option<String> {
+    let line = plain(text.trim().lines().last()?);
+    let line = line.trim();
+    if !line.ends_with('?') {
+        return None;
     }
+    // Of a long line only the last sentence, so that the question itself is never cut off.
+    let start = if line.chars().count() > 240 { line.rfind(". ").map_or(0, |at| at + 2) } else { 0 };
+    Some(one_line(&line[start..], 300))
+}
+
+/// Drops the Markdown that shows up in chat answers: emphasis, code marks, list marks, link targets.
+fn plain(text: &str) -> String {
+    let lines: Vec<&str> =
+        text.lines().map(|line| line.trim_start().trim_start_matches(['#', '>']).trim_start()).collect();
+    let text = lines.iter().map(|line| line.strip_prefix("- ").unwrap_or(line)).collect::<Vec<_>>().join("\n");
+    let mut rest = text.replace("**", "").replace('`', "");
+    let mut result = String::new();
+    while let Some(middle) = rest.find("](") {
+        let (Some(open), Some(close)) = (rest[..middle].rfind('['), rest[middle..].find(')')) else { break };
+        result.push_str(&rest[..open]);
+        result.push_str(&rest[open + 1..middle]);
+        rest = rest[middle + close + 1..].to_owned();
+    }
+    result + &rest
 }
 
 fn prompt(content: &Value) -> Option<String> {
@@ -170,4 +248,27 @@ pub fn tool_summary(name: &str, input: &Value) -> String {
         Some(detail) => format!("{name}: {}", one_line(detail, 140)),
         None => name.to_owned(),
     }
+}
+
+/// Says in words what a tool call does, such as `Liest theme.rs`.
+pub fn tool_action(name: &str, input: &Value) -> String {
+    let text = |key: &str| input[key].as_str().map(|text| one_line(text, 140)).filter(|text| !text.is_empty());
+    let file = |key: &str| text(key).map(|path| path.rsplit(['/', '\\']).next().unwrap_or_default().to_owned());
+    let sentence = |verb: &str, object: Option<String>| object.map(|object| format!("{verb} {object}"));
+    let known = match name {
+        "Bash" | "PowerShell" => text("description").or_else(|| sentence("Führt aus:", text("command"))),
+        "Read" => sentence("Liest", file("file_path")),
+        "Edit" | "MultiEdit" => sentence("Bearbeitet", file("file_path")),
+        "Write" => sentence("Schreibt", file("file_path")),
+        "NotebookEdit" => sentence("Bearbeitet", file("notebook_path")),
+        "Grep" | "Glob" => sentence("Sucht nach", text("pattern")),
+        "WebSearch" => sentence("Sucht im Web:", text("query")),
+        "WebFetch" => sentence("Liest", text("url")),
+        "Agent" | "Task" => sentence("Startet Agent:", text("description")),
+        "Skill" => sentence("Nutzt Skill", text("skill")),
+        "AskUserQuestion" => Some("Stellt dir eine Frage".into()),
+        "ExitPlanMode" => Some("Legt dir einen Plan vor".into()),
+        _ => name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, tool)| format!("Nutzt {server}: {tool}")),
+    };
+    known.unwrap_or_else(|| tool_summary(name, input))
 }

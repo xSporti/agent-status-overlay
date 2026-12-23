@@ -1,6 +1,6 @@
 use agent_status_core::broker::{self, Broker};
 use agent_status_core::protocol::{Decision, Kind, Pending, suggestion_label};
-use agent_status_core::snapshot::{Card, Collector, State};
+use agent_status_core::snapshot::{Card, Collector, Keep, State};
 use agent_status_core::{claude_dir, config::Config, install, now_ms};
 use std::io::Read;
 use std::process::ExitCode;
@@ -107,7 +107,7 @@ fn decide(pipe: &str, id: &str, decision: Decision) -> Result<(), Box<dyn std::e
 
 fn collect(collector: &mut Collector, pending: &[Pending]) -> Vec<Card> {
     let sessions = collector.sessions();
-    collector.cards(&sessions, pending, now_ms(), Config::load().finished_minutes * 60_000)
+    collector.cards(&sessions, pending, now_ms(), Keep { done_ms: 0, ..Config::load().keep() })
 }
 
 fn print_cards(cards: &[Card]) {
@@ -118,11 +118,11 @@ fn print_cards(cards: &[Card]) {
         let state = match card.state {
             State::Waiting => "WARTET",
             State::Working => "ARBEITET",
-            State::Finished => "FERTIG",
+            State::Finished | State::Done => "FERTIG",
         };
         let seconds = card.since_ms / 1000;
         println!("{state:<9} {} ({}, {}) seit {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
-        for (label, text) in [("Prompt", &card.prompt), ("Schritt", &card.step), ("Wartet auf", &card.waiting_for)] {
+        for (label, text) in [("Prompt", &card.prompt), ("Claude", &card.text), ("Frage", &card.question), ("Jetzt", &card.action), ("Wartet auf", &card.waiting_for)] {
             if let Some(text) = text {
                 println!("          {label}: {text}");
             }

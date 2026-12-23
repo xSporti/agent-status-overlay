@@ -12,6 +12,8 @@ und Freigaben und Fragen direkt beantwortet.
 | Blockiert der Hook den Dialog in VS Code? | Nein. Beide laufen parallel, die erste Antwort gilt. Der andere Dialog schließt sich. |
 | Kann der Hook `AskUserQuestion` beantworten? | Ja, über `updatedInput.answers`. Mehrfachauswahl wird mit `, ` verbunden. |
 | Woher kommen Subagenten? | `projects/<projekt>/<sitzung>/subagents/agent-*.meta.json` (`finished`) und die zugehörige `.jsonl`. |
+| Woher kommen die Limits? | `cachedUsageUtilization` in `~/.claude.json`, aufgefrischt durch `claude -p /usage` (0 Modellanfragen). Undokumentiert, deshalb optional. |
+| Wie voll ist ein Chat? | `usage` der letzten Antwort im Transkript, gemessen an 400k Tokens (laut `/context`) oder `autoCompactWindow` aus den Settings. |
 
 ## Tech-Stack
 
@@ -41,8 +43,8 @@ Claude-Sitzung --PermissionRequest--> agent-status.exe hook --Named Pipe--> Brok
 3. Die Pipe des Overlays nimmt keine Entscheidungen an. Sonst könnte ein Agent sich per Shell selbst
    freigeben. Fernsteuerung gibt es nur in `agent-status serve`, dem Testbetrieb.
 4. "Immer erlauben" zeigt die genaue Regel, bevor sie gilt.
-5. Sichtbar sind nur Sitzungen, die arbeiten, warten oder in den letzten 10 Minuten fertig wurden.
-   Sonst ist das Fenster ausgeblendet.
+5. Sichtbar sind nur Sitzungen, die arbeiten, warten oder in den letzten 24 Stunden fertig wurden.
+   Sonst ist das Fenster ausgeblendet. Ist nur Erledigtes übrig, klappt es zur Leiste ein.
 6. Das Fenster nimmt beim Erscheinen keinen Fokus.
 
 ## Ablauf

@@ -15,6 +15,8 @@ pub struct Session {
     pub session_id: String,
     pub cwd: String,
     pub name: Option<String>,
+    /// `derived` names are made from the folder and say nothing about the task.
+    pub name_source: Option<String>,
     pub entrypoint: Option<String>,
     pub status: Option<String>,
     pub waiting_for: Option<String>,
