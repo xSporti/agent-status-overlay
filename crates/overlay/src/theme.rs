@@ -1,7 +1,7 @@
 //! All colors, sizes and shared controls. The rules behind them are in STYLE.md.
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Rect, Response, Shape, text::LayoutJob,
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Response, Shape, text::LayoutJob,
     RichText, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use std::sync::Arc;
@@ -51,10 +51,13 @@ pub const CARD_GAP: f32 = 8.0;
 pub const SECTION_GAP: f32 = 6.0;
 pub const CONTROL_HEIGHT: f32 = 34.0;
 pub const ICON_SIZE: f32 = 24.0;
+pub const GAUGE_SIZE: f32 = 30.0;
+/// State marks, and the column of the history they stand in.
+pub const MARK_SIZE: f32 = 8.0;
 
-pub const SIZE_TITLE: f32 = 14.5;
 pub const SIZE_BODY: f32 = 13.0;
 pub const SIZE_SMALL: f32 = 11.5;
+pub const SIZE_GAUGE: f32 = 10.5;
 
 const SEMIBOLD: &str = "semibold";
 
@@ -93,6 +96,8 @@ pub fn style(ctx: &egui::Context) {
         style.text_styles.insert(TextStyle::Body, FontId::proportional(SIZE_BODY));
         style.text_styles.insert(TextStyle::Button, FontId::proportional(SIZE_BODY));
         style.text_styles.insert(TextStyle::Small, FontId::proportional(SIZE_SMALL));
+        // Details are behind the pointer, so they come quickly.
+        style.interaction.tooltip_delay = 0.2;
         style.spacing.item_spacing = vec2(8.0, 4.0);
         style.spacing.button_padding = vec2(12.0, 6.0);
     });
@@ -159,12 +164,24 @@ pub fn level(percent: f32) -> (Color32, Color32) {
     }
 }
 
-/// A thin bar filled to `percent`.
-pub fn bar(ui: &mut Ui, percent: f32, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 4.0), Sense::hover());
-    ui.painter().rect_filled(rect, 2.0, FILL_HOVER);
-    let filled = (width * percent.clamp(0.0, 100.0) / 100.0).max(if percent > 0.0 { 4.0 } else { 0.0 });
-    ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(filled, 4.0)), 2.0, level(percent).1);
+/// A ring filled to `percent` with the number in it.
+pub fn gauge(ui: &mut Ui, percent: f32, name: &str) -> Response {
+    const LINE: f32 = 3.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(GAUGE_SIZE), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+    let radius = (GAUGE_SIZE - LINE) / 2.0;
+    let painter = ui.painter();
+    painter.circle_stroke(rect.center(), radius, Stroke::new(LINE, FILL_HOVER));
+    let (text_color, color) = level(percent);
+    let share = percent.clamp(0.0, 100.0) / 100.0;
+    if share > 0.0 {
+        let steps = (share * 48.0).ceil();
+        let point = |step: f32| rect.center() + radius * Vec2::angled((step / steps * share - 0.25) * std::f32::consts::TAU);
+        painter.line((0..=steps as u32).map(|step| point(step as f32)).collect(), Stroke::new(LINE, color));
+    }
+    let number = strong(ui, format!("{percent:.0}"), SIZE_GAUGE).color(if text_color == MUTED { TEXT } else { text_color });
+    ui.put(rect, egui::Label::new(number).selectable(false));
+    response
 }
 
 /// `alert` marks a card that needs the user.
@@ -180,9 +197,74 @@ pub fn card(ui: &mut Ui, alert: bool, content: impl FnOnce(&mut Ui)) {
         });
 }
 
-pub fn dot(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 3.5, color);
+/// The mark of a state: a dot, or a ring for what is still going on.
+pub fn mark(ui: &mut Ui, color: Color32, filled: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(MARK_SIZE), Sense::hover());
+    paint_mark(ui, rect.center(), color, filled);
+}
+
+fn paint_mark(ui: &Ui, center: egui::Pos2, color: Color32, filled: bool) {
+    if filled {
+        ui.painter().circle_filled(center, 3.5, color);
+    } else {
+        ui.painter().circle_stroke(center, 3.0, Stroke::new(1.5, color));
+    }
+}
+
+/// Shows that a row opens. The row itself takes the click.
+pub fn chevron(ui: &mut Ui, open: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(MARK_SIZE), Sense::hover());
+    let y = if open { -1.5 } else { 1.5 };
+    let points = [(-3.0, -y), (0.0, y), (3.0, -y)].map(|(x, y)| rect.center() + vec2(x, y));
+    ui.painter().line(points.to_vec(), Stroke::new(1.3, MUTED));
+}
+
+/// One entry of a history.
+pub struct Node {
+    pub text: String,
+    pub time: String,
+    pub rows: usize,
+    pub color: Color32,
+    pub text_color: Color32,
+    pub hollow: bool,
+    /// Words of Claude, not a tool call.
+    pub said: bool,
+}
+
+impl Default for Node {
+    fn default() -> Self {
+        Self { text: String::new(), time: String::new(), rows: 1, color: MUTED, text_color: TEXT, hollow: false, said: false }
+    }
+}
+
+/// Entries on a line, like the graph of a git log.
+pub fn timeline(ui: &mut Ui, nodes: &[Node]) {
+    const TIME_WIDTH: f32 = 44.0;
+    const GAP: f32 = 5.0;
+    let mut previous: Option<egui::Pos2> = None;
+    for (index, node) in nodes.iter().enumerate() {
+        let indent = MARK_SIZE + ui.spacing().item_spacing.x;
+        let width = ui.available_width();
+        let mut job = LayoutJob::simple(node.text.clone(), FontId::proportional(SIZE_SMALL), node.text_color, width - indent - TIME_WIDTH);
+        job.wrap.max_rows = node.rows;
+        let galley = ui.painter().layout_job(job);
+        let row_height = galley.rows.first().map_or(SIZE_SMALL, |row| row.height());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + GAP), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &node.text));
+        let center = pos2(rect.left() + MARK_SIZE / 2.0, rect.top() + row_height / 2.0);
+        if let Some(previous) = previous {
+            let ends = [previous + vec2(0.0, 6.0), center - vec2(0.0, 6.0)];
+            ui.painter().line_segment(ends, Stroke::new(1.0, FILL_HOVER));
+        }
+        previous = Some(center);
+        paint_mark(ui, center, node.color, !node.hollow);
+        ui.painter().galley(pos2(rect.left() + indent, rect.top()), galley, node.text_color);
+        // Steps of the same minute share one time.
+        if index == 0 || nodes[index - 1].time != node.time {
+            let time = ui.painter().layout_no_wrap(node.time.clone(), FontId::proportional(SIZE_SMALL), MUTED);
+            ui.painter().galley(pos2(rect.right() - time.size().x, rect.top()), time, MUTED);
+        }
+    }
 }
 
 /// A filled button of the given width. `main` marks the one main action of a request.
@@ -215,20 +297,23 @@ pub fn field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Close,
-    Collapse,
-    Expand,
-    Monitor,
+    Up,
+    Down,
+    Left,
+    Right,
     Sound,
     Muted,
 }
 
-/// A round button with a drawn sign. `name` is what screen readers and tests see.
+/// A round button with a drawn sign, without a surface until the pointer is on it. `name` is what screen readers and tests see.
 pub fn icon(ui: &mut Ui, icon: Icon, name: &str, hint: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let painter = ui.painter();
     let center = rect.center();
-    painter.circle_filled(center, ICON_SIZE / 2.0, fill(&response));
+    if response.hovered() {
+        painter.circle_filled(center, ICON_SIZE / 2.0, fill(&response));
+    }
     let stroke = Stroke::new(1.5, if response.hovered() { TEXT } else { MUTED });
     let line = |points: &[(f32, f32)]| {
         painter.line(points.iter().map(|(x, y)| center + vec2(*x, *y)).collect(), stroke);
@@ -238,8 +323,10 @@ pub fn icon(ui: &mut Ui, icon: Icon, name: &str, hint: &str) -> Response {
             line(&[(-3.5, -3.5), (3.5, 3.5)]);
             line(&[(3.5, -3.5), (-3.5, 3.5)]);
         }
-        Icon::Collapse => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)]),
-        Icon::Expand => line(&[(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)]),
+        Icon::Up => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)]),
+        Icon::Down => line(&[(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)]),
+        Icon::Left => line(&[(2.0, -4.0), (-2.0, 0.0), (2.0, 4.0)]),
+        Icon::Right => line(&[(-2.0, -4.0), (2.0, 0.0), (-2.0, 4.0)]),
         Icon::Sound | Icon::Muted => {
             line(&[(-5.5, -1.8), (-3.2, -1.8), (-0.3, -4.5), (-0.3, 4.5), (-3.2, 1.8), (-5.5, 1.8), (-5.5, -1.8)]);
             if matches!(icon, Icon::Sound) {
@@ -249,11 +336,6 @@ pub fn icon(ui: &mut Ui, icon: Icon, name: &str, hint: &str) -> Response {
                 line(&[(2.4, -2.0), (6.4, 2.0)]);
                 line(&[(6.4, -2.0), (2.4, 2.0)]);
             }
-        }
-        Icon::Monitor => {
-            let screen = Rect::from_center_size(center - vec2(0.0, 1.0), vec2(11.0, 7.5));
-            painter.rect_stroke(screen, 1.5, stroke, StrokeKind::Middle);
-            line(&[(-2.5, 5.5), (2.5, 5.5)]);
         }
     }
     focus_ring(ui, &response, (ICON_SIZE / 2.0) as u8);
@@ -302,14 +384,17 @@ pub fn choice(ui: &mut Ui, label: &str, description: &str, selected: bool, multi
     response
 }
 
-/// A state dot followed by its text.
-pub fn state(ui: &mut Ui, text: &str, color: Color32, text_color: Color32) {
-    ui.add_space(4.0);
-    ui.scope(|ui| {
+/// How many sessions are in a state. Its name is in the tooltip.
+pub fn count(ui: &mut Ui, count: usize, name: &str, color: Color32, filled: bool) {
+    let inner = ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
-        dot(ui, color);
-        ui.add(egui::Label::new(small(text).color(text_color)).selectable(false));
+        mark(ui, color, filled);
+        ui.add(egui::Label::new(RichText::new(count.to_string()).size(SIZE_BODY)).selectable(false));
     });
+    let response = ui.interact(inner.response.rect, ui.scope_id().with(name), Sense::hover());
+    let text = format!("{count} {name}");
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response.on_hover_text(text);
 }
 
 fn fill(response: &Response) -> Color32 {

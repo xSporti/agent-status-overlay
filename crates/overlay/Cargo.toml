@@ -7,7 +7,7 @@ edition.workspace = true
 agent-status-core.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 raw-window-handle = "0.6"
-windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio"] }
+windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 egui_kittest = "0.38"

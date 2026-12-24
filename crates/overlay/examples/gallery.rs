@@ -1,11 +1,11 @@
 //! Shows the overlay with made-up sessions, to check the look: `cargo run --example gallery -- <scene>`.
-//! Scenes: permission, question, plan, status. Append `solid` to see the window without blur
+//! Scenes: permission, question, plan, status. Append `open` for the details of the working session, `solid` to see the window without blur
 //! and a number for the distance from the right edge.
 
 use agent_status_core::config::Config;
 use agent_status_core::protocol::Pending;
 use agent_status_core::snapshot::{Card, State};
-use agent_status_core::transcript::Subagent;
+use agent_status_core::transcript::{Step, Subagent};
 use agent_status_core::usage::{self, Usage};
 use agent_status_overlay::theme;
 use agent_status_overlay::view::{Action, View, WIDTH};
@@ -29,6 +29,8 @@ fn main() -> eframe::Result {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let cards = scene(arguments.first().map_or("permission", String::as_str));
     let used = if arguments.first().is_some_and(|scene| scene == "question") { 94.0 } else { 36.0 };
+    // Shows the details of the working session.
+    let open = arguments.iter().any(|argument| argument == "open");
     let solid = arguments.iter().any(|argument| argument == "solid");
     let right = arguments.iter().find_map(|argument| argument.parse().ok()).unwrap_or(16);
     let options = eframe::NativeOptions {
@@ -49,7 +51,10 @@ fn main() -> eframe::Result {
             let window = Window::new(handle.hwnd.get());
             theme::fonts(&cc.egui_ctx);
             theme::style(&cc.egui_ctx);
-            let view = View::new(!solid && window.blur(), solid);
+            let mut view = View::new(!solid && window.blur(), solid);
+            if let Some(card) = cards.iter().find(|card| open && card.state == State::Working) {
+                view.open(&card.session_id);
+            }
             Ok(Box::new(Gallery { view, cards, window, height: 0.0, used, right }))
         }),
     )
@@ -147,6 +152,18 @@ fn card(title: &str, state: State, seconds: u64, request: Option<(&str, Value)>)
         text: Some("Der Fehler liegt im Token-Ablauf. Ich passe den Vergleich an und lasse danach die Tests laufen.".into()),
         question: None,
         action: (state == State::Working).then(|| "Bearbeitet auth.rs".into()),
+        steps: [
+            (4, false, "Bearbeitet auth.rs"),
+            (31, false, "Liest token.rs"),
+            (75, true, "Der Fehler liegt im Token-Ablauf. Ich passe den Vergleich an und lasse danach die Tests laufen."),
+            (80, false, "Sucht nach expires_at"),
+            (130, false, "Liest auth.rs"),
+        ]
+        .into_iter()
+        .filter(|(_, said, _)| *said || state == State::Working)
+        .map(|(ago, said, text)| Step { at_ms: Some(agent_status_core::now_ms() - ago * 1000), said, text: text.into() })
+        .collect(),
+        prompted_at: Some(agent_status_core::now_ms() - 140_000),
         subagents: Vec::new(),
         pending: pending.into_iter().collect(),
     }

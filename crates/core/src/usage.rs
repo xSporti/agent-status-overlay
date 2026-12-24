@@ -62,7 +62,7 @@ pub fn parse(state: &Value) -> Option<Usage> {
 }
 
 /// Milliseconds since 1970 for a time such as `2026-12-23T19:10:00+00:00`.
-fn unix_ms(time: &str) -> Option<u64> {
+pub(crate) fn unix_ms(time: &str) -> Option<u64> {
     let number = |from: usize, to: usize| time.get(from..to)?.parse::<i64>().ok();
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     // Days of the civil calendar, with years that start in March.

@@ -1,7 +1,7 @@
 use agent_status_core::broker::{self, Broker};
 use agent_status_core::protocol::{Decision, Kind, Pending, suggestion_label};
 use agent_status_core::snapshot::{Card, Collector, Keep, State};
-use agent_status_core::{claude_dir, config::Config, install, now_ms};
+use agent_status_core::{claude_dir, config::Config, install, now_ms, shortcut};
 use std::io::Read;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -10,7 +10,8 @@ const HELP: &str = "agent-status: Status und Freigaben für Claude-Sitzungen
 
   status                     aktive und kürzlich fertige Sitzungen
   watch                      wie status, laufend
-  install | uninstall        Hook in ~/.claude/settings.json eintragen oder entfernen
+  install | uninstall        Hook in ~/.claude/settings.json und Startmenü-Eintrag
+                             anlegen oder entfernen
   hook                       wird von Claude Code aufgerufen
 
 Testbetrieb ohne Overlay:
@@ -79,20 +80,36 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
             decide(&pipe, id, Decision::Answer(answers.collect()))?;
         }
         ["install"] => {
-            let exe = std::env::current_exe()?;
-            let exe = exe.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
+            let program = std::env::current_exe()?;
+            let exe = program.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
             report(install::apply(&claude_dir().join("settings.json"), Some(&exe))?);
+            let overlay = program.with_file_name("agent-status-overlay.exe");
+            if overlay.exists() {
+                shortcut::create(&shortcut::start_menu(), &overlay, &icon_file())?;
+                println!("Startmenü: agent-status");
+            } else {
+                println!("Kein Startmenü-Eintrag: {} fehlt.", overlay.display());
+            }
         }
-        ["uninstall"] => report(install::apply(&claude_dir().join("settings.json"), None)?),
+        ["uninstall"] => {
+            report(install::apply(&claude_dir().join("settings.json"), None)?);
+            if shortcut::remove(&shortcut::start_menu(), &icon_file())? {
+                println!("Startmenü-Eintrag entfernt.");
+            }
+        }
         _ => println!("{HELP}"),
     }
     Ok(())
 }
 
+fn icon_file() -> std::path::PathBuf {
+    Config::path().with_file_name("icon.ico")
+}
+
 fn report(backup: Option<std::path::PathBuf>) {
     match backup {
-        Some(path) => println!("Geändert. Backup: {}", path.display()),
-        None => println!("Nichts zu ändern."),
+        Some(path) => println!("Hook geändert. Backup: {}", path.display()),
+        None => println!("Hook: nichts zu ändern."),
     }
 }
 

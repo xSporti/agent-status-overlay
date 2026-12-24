@@ -30,11 +30,11 @@ Flächen sind weiße oder schwarze Schleier. So passen sie auf Glas und auf den 
 | `MUTED` | `#BEBEC4` | Nebeninfos auf Fenster, Karte und `INSET` |
 | `MUTED_ON_FILL` | `#E4E4E9` | Nebeninfos auf `FILL` |
 | `ACCENT` | `#0A6CE0` | Hauptbutton, Haken. Dunkler als das iOS-Blau, damit weiße Schrift lesbar bleibt |
-| `LINK` | `#84C1FF` | Links, aktueller Schritt, Fokusring |
+| `LINK` | `#84C1FF` | Links, Fokusring |
 | `WAITING` | `#FFB340` | wartet und Rückfrage: Punkt und Text |
 | `ALERT`, `ALERT_EDGE` | Orange, 15 % und 63 % | Fläche und Rand einer Karte, die eine Eingabe braucht |
-| `CRITICAL`, `CRITICAL_FILL` | `#FFADA6`, `#FF453A` | Text und Balken ab 90 % |
-| `WORKING` | `#409CFF` | arbeitet: nur Punkt. Balken im normalen Bereich |
+| `CRITICAL`, `CRITICAL_FILL` | `#FFADA6`, `#FF453A` | Text und Ring ab 90 % |
+| `WORKING` | `#409CFF` | arbeitet: offener Kreis. Limit-Ring im normalen Bereich |
 | `FINISHED` | `#30D158` | fertig: nur Punkt |
 
 ## Schrift
@@ -44,9 +44,9 @@ Befehle und Pläne stehen in der Monospace-Schrift von egui.
 
 | Token | Größe | Verwendung |
 |---|---|---|
-| `SIZE_TITLE` | 14,5 | Kartentitel, „Claude“ in der Kopfzeile |
-| `SIZE_BODY` | 13 | Inhalt, Fragen, Buttons, Felder |
-| `SIZE_SMALL` | 11,5 | Projekt, Status, Beschreibungen, Befehle |
+| `SIZE_BODY` | 13 | Titel, Fragen, Buttons, Felder |
+| `SIZE_SMALL` | 11,5 | Vorschau, Historie, Beschreibungen, Befehle |
+| `SIZE_GAUGE` | 10,5 | Zahl im Limit-Ring |
 
 ## Maße
 
@@ -57,7 +57,8 @@ Befehle und Pläne stehen in der Monospace-Schrift von egui.
 | `WINDOW_MARGIN`, `CARD_MARGIN` | 10 und 14 |
 | `CARD_GAP`, `SECTION_GAP` | 8 zwischen Karten, 6 zusätzlich zwischen Abschnitten |
 | `CONTROL_HEIGHT` | 34, Mindesthöhe von Buttons und Auswahlzeilen |
-| `ICON_SIZE` | 24 |
+| `ICON_SIZE`, `GAUGE_SIZE` | 24 und 30 |
+| `MARK_SIZE` | 8, Statuszeichen und Spalte der Historie |
 
 Das Fenster ist 400 breit. Seine runden Ecken und den Schatten zeichnet Windows.
 
@@ -67,25 +68,27 @@ Neue Oberfläche nutzt diese Funktionen aus `theme.rs`, statt eigene Farben oder
 
 | Funktion | Regel |
 |---|---|
-| `level`, `bar` | Farbe und Balken für Limits: normal, ab 75 % orange, ab 90 % rot |
+| `level`, `gauge` | Farbe und Ring mit Zahl für Limits: normal, ab 75 % orange, ab 90 % rot. Name und Reset im Tooltip |
 | `card` | Eine Karte pro Sitzung. `alert` nur, wenn der Nutzer dran ist. Keine Karte in einer Karte |
 | `button` | `main` nur für die Hauptaktion. Sie steht links, „Ablehnen“ rechts, beide gleich breit |
 | `choice` | Ganze Zeile klickbar, Haken rechts. Gleiches Aussehen für Einzel- und Mehrfachauswahl |
 | `field` | Einzeiliges Eingabefeld mit Hinweistext |
-| `icon` | Runder Button mit gezeichnetem Zeichen, 1,5 px Linie. Braucht Namen und Tooltip |
-| `state`, `dot` | Farbpunkt vor dem Status. Der Status steht immer auch als Text da |
+| `icon` | Gezeichnetes Zeichen, 1,5 px Linie. Fläche erst bei Hover. Braucht Namen und Tooltip |
+| `mark`, `count` | Statuszeichen: offener Kreis für Laufendes, sonst Punkt. Der Name steht in den Details oder im Tooltip |
+| `timeline` | Schritte an einer Linie wie in `git log --graph`, neuester oben, unten offen dein Auftrag |
+| `chevron` | Zeigt, dass eine Zeile aufklappt. Den Klick nimmt die ganze Zeile |
 | `lines` | Text mit fester Zeilenzahl, danach „…“ |
-| `row` | Klickbare Zeile einer Liste, zum Beispiel unter „Erledigt“ |
+| `row` | Klickbare Zeile: Kopf jeder Sitzung |
 | `strong`, `small` | Semibold-Text und graue Nebeninfo |
 
 ## Inhalt
 
-Die Karte beantwortet der Reihe nach: Worum geht es? Was ist der Stand? Was brauchst du von mir?
+Die Vorschau beantwortet nur: Worum geht es, und was ist jetzt? Alles andere steht hinter einem Klick oder Hover.
 
 - **Sätze statt Rohdaten.** Claudes eigene Worte und Beschreibungen vor Befehlen und Pfaden: „Liest theme.rs“.
-- **Arbeitet:** Auftrag, letzte Aussage, dann „Jetzt: …“.
-- **Fertig:** das Ergebnis, nicht der letzte Schritt. Eine offene Frage steht darunter in Orange.
-- **Erledigt:** Titel, Alter und eine Zeile Ergebnis. Alles Weitere erst nach Klick.
+- **Vorschau:** Titel, Alter und höchstens eine Zeile. Arbeitet: aktueller Schritt. Fertig: Ergebnis oder offene Frage.
+- **Details:** die letzten Schritte, der Auftrag, dann Status, Projekt, Programm und Kontext. Nur eine Sitzung ist offen.
+- **Erledigt:** nur Titel und Alter. Eine Zeile mehr, solange eine Rückfrage frisch ist.
 - **Freigaben kürzen nie.** Was der Nutzer erlaubt, steht vollständig da. Claudes Beschreibung ergänzt es nur.
 
 ## Ton
@@ -112,5 +115,5 @@ Nur das Fenster ist Glas. Karten bekommen keinen eigenen Blur.
 
 1. `cargo test -p agent-status-overlay` prüft Verhalten und Kontrast. Neue Farbpaare im Test in `theme.rs` ergänzen.
 2. `cargo run --example gallery -- <szene>` zeigt Beispieldaten. Szenen: `permission`, `question`, `plan`, `status`.
-   Mit dem Zusatz `solid` ohne Blur.
+   Mit dem Zusatz `solid` ohne Blur, mit `open` samt Details der arbeitenden Sitzung.
 3. Über hellem und dunklem Hintergrund ansehen.

@@ -133,6 +133,15 @@ impl Window {
         }
     }
 
+    /// Number of the monitor `step` places further right. After the last comes the first.
+    pub fn neighbor(self, step: isize) -> Option<u32> {
+        let current = monitor_info(unsafe { MonitorFromWindow(self.hwnd(), MONITOR_DEFAULTTONEAREST) })?;
+        let mut monitors = monitors();
+        monitors.sort_by_key(|monitor| (monitor.area.left, monitor.area.top));
+        let at = monitors.iter().position(|monitor| monitor.number == current.number)?;
+        Some(monitors[(at as isize + step).rem_euclid(monitors.len() as isize) as usize].number)
+    }
+
     pub fn take_keyboard(self) {
         unsafe { SetForegroundWindow(self.hwnd()) };
     }
@@ -146,12 +155,6 @@ impl Window {
 
 pub fn mouse_down() -> bool {
     unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) < 0 }
-}
-
-pub fn next_display(current: u32) -> u32 {
-    let mut numbers: Vec<u32> = monitors().iter().map(|monitor| monitor.number).collect();
-    numbers.sort_unstable();
-    numbers.iter().copied().find(|number| *number > current).or(numbers.first().copied()).unwrap_or(current)
 }
 
 fn monitors() -> Vec<Monitor> {
@@ -216,6 +219,6 @@ pub fn error_box(text: &str) {
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("agent-status").as_ptr(), MB_ICONERROR) };
 }
 
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }

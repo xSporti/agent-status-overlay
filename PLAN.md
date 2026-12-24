@@ -44,7 +44,7 @@ Claude-Sitzung --PermissionRequest--> agent-status.exe hook --Named Pipe--> Brok
    freigeben. Fernsteuerung gibt es nur in `agent-status serve`, dem Testbetrieb.
 4. "Immer erlauben" zeigt die genaue Regel, bevor sie gilt.
 5. Sichtbar sind nur Sitzungen, die arbeiten, warten oder in den letzten 24 Stunden fertig wurden.
-   Sonst ist das Fenster ausgeblendet. Ist nur Erledigtes übrig, klappt es zur Leiste ein.
+   Sonst ist das Fenster ausgeblendet. Das Tray-Symbol hat Vorrang. Ist nur Erledigtes übrig, klappt es zur Leiste ein.
 6. Das Fenster nimmt beim Erscheinen keinen Fokus.
 
 ## Ablauf
@@ -56,6 +56,13 @@ Claude-Sitzung --PermissionRequest--> agent-status.exe hook --Named Pipe--> Brok
    Die UI beginnt erst, wenn alles grün ist. Erledigt.
 4. **UI**, danach Headless-UI-Tests und Sichtprüfung auf dem Monitor. Erledigt.
 5. **Installation** in `~/.claude/settings.json`, mit Backup und nur nach Freigabe.
+
+## Umbau der Oberfläche
+
+1. **Sitzungen:** Vorschau aus Titel, Alter und einer Zeile. Klick öffnet die Details: letzte Schritte als
+   Zeitleiste wie im Git-Log, Auftrag, Projekt, Kontext. Freigaben und Fragen bleiben ohne Klick sichtbar. Erledigt.
+2. **Fenster:** eine Kopfzeile. Limits als Ring mit Zahl, Statuszähler ohne Namen, Einzelheiten per Hover,
+   Pfeile links und rechts für den Monitorwechsel. Erledigt.
 
 ## Grenzen
 

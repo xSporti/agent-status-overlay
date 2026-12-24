@@ -8,6 +8,7 @@ use agent_status_core::usage::{self, Refresher, Usage};
 use agent_status_core::{claude_dir, now_ms};
 use agent_status_overlay::sound;
 use agent_status_overlay::theme;
+use agent_status_overlay::tray;
 use agent_status_overlay::view::{Action, View, WIDTH};
 use agent_status_overlay::window::{self, Window};
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
@@ -25,8 +26,9 @@ enum Wake {
     Changed,
     ClearDone,
     Dragged,
-    NextMonitor,
+    Monitor(isize),
     Mute(bool),
+    Tray(tray::Event),
 }
 
 struct App {
@@ -43,6 +45,8 @@ fn main() {
     let notify = wake.clone();
     let broker = match Broker::start(&default_pipe(), false, move || drop(notify.send(Wake::Changed))) {
         Ok(broker) => broker,
+        // Started again, for example from the start menu: bring up the running one.
+        Err(_) if tray::show_running() => return,
         Err(error) => return window::error_box(&format!("Start nicht möglich, läuft das Overlay schon?\n\n{error}")),
     };
     let options = eframe::NativeOptions {
@@ -58,6 +62,7 @@ fn main() {
         ..Default::default()
     };
     let result = eframe::run_native("agent-status", options, Box::new(move |cc| Ok(Box::new(App::new(cc, broker, wake, woken)?))));
+    tray::remove();
     if let Err(error) = result {
         window::error_box(&error.to_string());
     }
@@ -77,6 +82,8 @@ impl App {
         let data = Arc::new(Shared::default());
         let (ctx, shared, source) = (cc.egui_ctx.clone(), data.clone(), broker.clone());
         let notify = worker.clone();
+        let clicks = worker.clone();
+        tray::start(window, move |event| drop(clicks.send(Wake::Tray(event))));
         std::thread::spawn(move || work(&ctx, &shared, &source, window, &notify, &woken));
         Ok(Self { view: View::new(window.blur(), !Config::load().sound), data, broker, window, worker, height: 0.0 })
     }
@@ -89,11 +96,16 @@ fn work(ctx: &egui::Context, shared: &Shared, broker: &Broker, window: Window, n
     let mut config = Config::load();
     let mut watch = Watch::default();
     let mut refresher = Refresher::default();
+    // What the user chose in the tray. None shows the window whenever there are cards.
+    let mut chosen = None;
     loop {
         let sessions = collector.sessions();
         broker.reconcile(&sessions);
         let cards = collector.cards(&sessions, &broker.pending(), now_ms(), config.keep());
-        let wanted = !cards.is_empty();
+        if chosen == Some(true) && !cards.is_empty() {
+            chosen = None; // Shown anyway, and hidden again once all is gone.
+        }
+        let wanted = chosen.unwrap_or(!cards.is_empty());
         // Look even when muted, so that turning the sound on does not replay old news.
         if let Some(chime) = watch.look(&cards).filter(|_| config.sound) {
             sound::play(chime);
@@ -118,6 +130,13 @@ fn work(ctx: &egui::Context, shared: &Shared, broker: &Broker, window: Window, n
                     sound::play(Chime::Finished); // Shows how loud it is.
                 }
             }
+            Ok(Wake::Tray(tray::Event::Show)) => chosen = Some(true),
+            Ok(Wake::Tray(tray::Event::Hide)) => chosen = Some(false),
+            Ok(Wake::Tray(tray::Event::Quit)) => {
+                // A hidden window gets no frames, so it would never see a close command.
+                tray::remove();
+                std::process::exit(0);
+            }
             Ok(Wake::ClearDone) => collector.clear_done(now_ms(), config.keep()),
             Ok(Wake::Dragged) => {
                 while window::mouse_down() {
@@ -126,8 +145,8 @@ fn work(ctx: &egui::Context, shared: &Shared, broker: &Broker, window: Window, n
                 window.remember(&mut config);
                 let _ = config.save();
             }
-            Ok(Wake::NextMonitor) => {
-                config.display = window::next_display(config.display);
+            Ok(Wake::Monitor(step)) => {
+                config.display = window.neighbor(step).unwrap_or(config.display);
                 window.place(&config);
                 let _ = config.save();
             }
@@ -161,7 +180,7 @@ impl eframe::App for App {
                     ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                     let _ = self.worker.send(Wake::Dragged);
                 }
-                Action::NextMonitor => drop(self.worker.send(Wake::NextMonitor)),
+                Action::Monitor(step) => drop(self.worker.send(Wake::Monitor(step))),
                 Action::Quit => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
             }
         }

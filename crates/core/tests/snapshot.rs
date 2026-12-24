@@ -117,6 +117,27 @@ fn result_is_the_opening_and_the_closing_question_of_this_turn() {
 }
 
 #[test]
+fn steps_of_this_turn_are_kept_newest_first() {
+    let row = |time: &str, block: serde_json::Value| {
+        json!({"type":"assistant","timestamp":time,"message":{"content":[block]}}).to_string()
+    };
+    let read = |time: &str, file: &str| row(time, json!({"type":"tool_use","name":"Read","input":{"file_path":file}}));
+    let prompt = json!({"type":"user","timestamp":"1970-01-01T00:00:01.000Z","message":{"content":"neu"}}).to_string();
+    let mut rows = vec![read("1970-01-01T00:00:00.000Z", "alt.rs"), prompt];
+    rows.push(row("1970-01-01T00:00:02.500Z", json!({"type":"text","text":"Ich lese."})));
+    rows.extend([read("1970-01-01T00:00:03.000Z", "a.rs"), read("1970-01-01T00:00:04.000Z", "a.rs")]);
+    let activity = transcript::parse(&rows.join("\n"));
+    let steps: Vec<_> = activity.steps.iter().map(|step| (step.at_ms, step.said, step.text.as_str())).collect();
+    assert_eq!(steps, [(Some(4000), false, "Liest a.rs"), (Some(2000), true, "Ich lese.")]);
+    assert_eq!(activity.prompted_at, Some(1000));
+
+    rows.extend((0..20).map(|index| read("1970-01-01T00:00:05.000Z", &format!("{index}.rs"))));
+    let activity = transcript::parse(&rows.join("\n"));
+    assert_eq!((activity.steps.len(), activity.steps[0].text.as_str()), (8, "Liest 19.rs"));
+    assert_eq!(activity.text.as_deref(), Some("Ich lese."), "found beyond the kept steps");
+}
+
+#[test]
 fn tool_calls_are_told_in_words() {
     let action = |name, input| transcript::tool_action(name, &input);
     assert_eq!(action("Read", json!({"file_path":"C:\\a\\theme.rs"})), "Liest theme.rs");

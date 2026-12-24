@@ -1,6 +1,7 @@
 //! Reads what a session is doing from the end of its transcript.
 
 use crate::one_line;
+use crate::usage::unix_ms;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -12,6 +13,8 @@ use std::time::UNIX_EPOCH;
 const TAIL_BYTES: u64 = 1024 * 1024;
 /// A subagent without a finish mark and without writes for this long counts as gone.
 const SUBAGENT_STALE_MS: u64 = 10 * 60 * 1000;
+/// How many steps of a turn are kept.
+const MAX_STEPS: usize = 8;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Activity {
@@ -23,6 +26,19 @@ pub struct Activity {
     /// The tool call after that text.
     pub action: Option<String>,
     pub context: Option<Context>,
+    /// The latest steps of this turn, newest first.
+    pub steps: Vec<Step>,
+    pub prompted_at: Option<u64>,
+}
+
+/// One thing Claude did or said.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub at_ms: Option<u64>,
+    /// Said to the user, not a tool call.
+    pub said: bool,
+    pub text: String,
 }
 
 /// How full the chat is, taken from the latest model answer.
@@ -111,6 +127,7 @@ impl Reader {
             && let Some((_, _, old)) = self.cache.get(path)
         {
             activity.prompt = old.prompt.clone();
+            activity.prompted_at = old.prompted_at;
             if activity.text.is_none() {
                 activity.text = old.text.clone();
             }
@@ -156,10 +173,19 @@ pub fn parse(tail: &str) -> Activity {
     let rows = tail.lines().rev().filter(|line| line.contains(r#""type":"assistant""#) || line.contains(r#""type":"user""#) || line.contains(r#""type":"last-prompt""#));
     for row in rows.filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         let content = &row["message"]["content"];
+        let at_ms = row["timestamp"].as_str().and_then(unix_ms);
         match row["type"].as_str() {
-            Some("assistant") if activity.text.is_none() => {
+            Some("assistant") if activity.text.is_none() || activity.steps.len() < MAX_STEPS => {
                 for block in content.as_array().into_iter().flatten().rev() {
                     let text = block["text"].as_str().unwrap_or_default();
+                    let step = match block["type"].as_str() {
+                        Some("tool_use") => block["name"].as_str().map(|name| tool_action(name, &block["input"])),
+                        Some("text") => opening(text),
+                        _ => None,
+                    };
+                    if let Some(step) = step {
+                        add_step(&mut activity.steps, Step { at_ms, said: block["type"] == "text", text: step });
+                    }
                     if block["type"] == "tool_use" && activity.action.is_none() && activity.text.is_none() {
                         activity.action = block["name"].as_str().map(|name| tool_action(name, &block["input"]));
                     } else if block["type"] == "text" && activity.text.is_none() {
@@ -172,10 +198,13 @@ pub fn parse(tail: &str) -> Activity {
                 // Everything before the prompt belongs to earlier turns.
                 if let Some(text) = prompt(content) {
                     activity.prompt = Some(text);
+                    activity.prompted_at = at_ms;
                     break;
                 }
                 if activity.text.is_none() && activity.action.is_none() && is_interruption(content) {
-                    activity.text = Some("Von dir abgebrochen.".into());
+                    let text = "Von dir abgebrochen.".to_owned();
+                    activity.steps.push(Step { at_ms, said: true, text: text.clone() });
+                    activity.text = Some(text);
                 }
             }
             Some("last-prompt") if activity.prompt.is_none() => activity.prompt = prompt(&row["lastPrompt"]),
@@ -183,6 +212,13 @@ pub fn parse(tail: &str) -> Activity {
         }
     }
     activity
+}
+
+/// Repeating the same step, such as reading a file in parts, counts once.
+fn add_step(steps: &mut Vec<Step>, step: Step) {
+    if steps.len() < MAX_STEPS && steps.last().is_none_or(|newer| newer.text != step.text) {
+        steps.push(step);
+    }
 }
 
 fn is_interruption(content: &Value) -> bool {

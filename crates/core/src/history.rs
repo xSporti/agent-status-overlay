@@ -1,6 +1,6 @@
 //! Remembers finished sessions, so their result stays visible after they were closed.
 
-use crate::transcript::Context;
+use crate::transcript::{Context, Step};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -17,6 +17,8 @@ pub struct Entry {
     pub text: Option<String>,
     pub question: Option<String>,
     pub context: Option<Context>,
+    pub steps: Vec<Step>,
+    pub prompted_at: Option<u64>,
     /// Cleared by the user. Kept, because the session may still be open and idle.
     pub hidden: bool,
 }

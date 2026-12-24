@@ -20,6 +20,8 @@ fn card(state: State, requests: &[u64]) -> Card {
         text: None,
         question: None,
         action: None,
+        steps: vec![],
+        prompted_at: None,
         subagents: vec![],
         pending: requests.iter().map(|id| Pending::from_hook(*id, &hook, 0).unwrap()).collect(),
     }

@@ -3,7 +3,7 @@
 use crate::history::{Entry, History};
 use crate::protocol::Pending;
 use crate::registry::{self, Session};
-use crate::transcript::{Context, Reader, Subagent};
+use crate::transcript::{Context, Reader, Step, Subagent};
 use crate::usage;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -58,6 +58,9 @@ pub struct Card {
     pub question: Option<String>,
     /// What Claude is doing right now.
     pub action: Option<String>,
+    /// The latest steps of this turn, newest first.
+    pub steps: Vec<Step>,
+    pub prompted_at: Option<u64>,
     pub subagents: Vec<Subagent>,
     pub pending: Vec<Pending>,
 }
@@ -154,6 +157,8 @@ impl Collector {
                 // While Claude works on, a question in its text was not meant to be answered.
                 question: activity.question.filter(|_| matches!(state, State::Finished | State::Done)),
                 action: activity.action,
+                steps: activity.steps,
+                prompted_at: activity.prompted_at,
                 subagents,
                 pending: own,
             };
@@ -204,6 +209,8 @@ impl Collector {
                 text: None,
                 question: None,
                 action: None,
+                steps: Vec::new(),
+                prompted_at: None,
                 subagents: Vec::new(),
                 pending: vec![request.clone()],
             });
@@ -229,6 +236,8 @@ fn entry(card: Card, context: Option<Context>, finished_at: u64) -> Entry {
         text: card.text,
         question: card.question,
         context,
+        steps: card.steps,
+        prompted_at: card.prompted_at,
         hidden: false,
     }
 }
@@ -250,6 +259,8 @@ fn finished_card(entry: &Entry, state: State, now: u64) -> Card {
         text: entry.text,
         question: entry.question,
         action: None,
+        steps: entry.steps,
+        prompted_at: entry.prompted_at,
         subagents: Vec::new(),
         pending: Vec::new(),
     }

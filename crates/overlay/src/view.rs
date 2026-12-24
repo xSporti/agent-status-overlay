@@ -3,13 +3,15 @@
 use agent_status_core::protocol::{Decision, Kind, Pending, Question, suggestion_label};
 use agent_status_core::snapshot::{Card, State};
 use agent_status_core::usage::{Usage, Window};
-use crate::theme::{self, Icon, LINK, MUTED, WAITING, small, strong};
+use crate::theme::{self, Icon, LINK, MUTED, Node, WAITING, small, strong};
 use eframe::egui::{
     self, Align, Button, Color32, CornerRadius, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui,
 };
 use std::collections::HashMap;
 
 pub const WIDTH: f32 = 400.0;
+/// Steps shown in the history of a session.
+const STEPS: usize = 6;
 /// Limits older than this say so.
 const STALE_MS: u64 = 15 * 60_000;
 /// Decisions are locked this long after the list of requests changed. This stops
@@ -26,7 +28,8 @@ pub enum Action {
     /// Empty the list of done sessions.
     ClearDone,
     Drag,
-    NextMonitor,
+    /// To the monitor on the left (-1) or right (1).
+    Monitor(isize),
     /// Turn the sounds off or on.
     Mute(bool),
     Quit,
@@ -49,8 +52,9 @@ pub struct View {
     /// Nothing but done sessions. The view then folds itself, unless the user unfolds it.
     quiet: bool,
     folded_itself: bool,
-    /// Done sessions: the one shown in full, and whether the list is.
+    /// The session whose details are shown.
     opened: Option<String>,
+    /// The list of done sessions is shown in full.
     all_done: bool,
     drafts: HashMap<u64, Draft>,
     open: Vec<u64>,
@@ -60,6 +64,11 @@ pub struct View {
 impl View {
     pub fn new(glass: bool, muted: bool) -> Self {
         Self { glass, muted, ..Self::default() }
+    }
+
+    /// Shows the details of this session.
+    pub fn open(&mut self, session_id: &str) {
+        self.opened = Some(session_id.to_owned());
     }
 
     /// Returns the actions and the height the content wants.
@@ -75,25 +84,25 @@ impl View {
         Frame::new().fill(background).inner_margin(Margin::same(theme::WINDOW_MARGIN)).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             let top = ui.cursor().top();
-            self.header(ui, cards, &mut actions);
-            if let Some(usage) = usage {
-                limits(ui, usage, now_ms);
-            }
+            let tip = self.header(ui, cards, usage, now_ms, &mut actions);
             height = ui.cursor().top() - top;
+            // Tooltips cannot leave the window, so a folded one grows to make room.
+            let room = tip.map_or(0.0, |tip| height + tip + 24.0);
             if !self.collapsed {
                 let list = ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
                     for card in cards.iter().filter(|card| card.state != State::Done) {
                         ui.add_space(theme::CARD_GAP - ui.spacing().item_spacing.y);
-                        ui.push_id(&card.session_id, |ui| self.card(ui, card, locked, &mut actions));
+                        ui.push_id(&card.session_id, |ui| self.card(ui, card, now_ms, locked, &mut actions));
                     }
                     let done: Vec<&Card> = cards.iter().filter(|card| card.state == State::Done).collect();
                     if !done.is_empty() {
                         ui.add_space(theme::CARD_GAP - ui.spacing().item_spacing.y);
-                        self.done(ui, &done, &mut actions);
+                        self.done(ui, &done, now_ms, &mut actions);
                     }
                 });
                 height += list.content_size.y;
             }
+            height = height.max(room);
         });
         (actions, height + 2.0 * f32::from(theme::WINDOW_MARGIN))
     }
@@ -120,30 +129,35 @@ impl View {
         self.changed_ms = now_ms;
     }
 
-    fn header(&mut self, ui: &mut Ui, cards: &[Card], actions: &mut Vec<Action>) {
+    /// Returns the height of the limit details while the pointer is on a limit.
+    fn header(&mut self, ui: &mut Ui, cards: &[Card], usage: Option<&Usage>, now_ms: u64, actions: &mut Vec<Action>) -> Option<f32> {
+        let mut tip = None;
         let bar = ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), theme::ICON_SIZE),
+            egui::vec2(ui.available_width(), theme::GAUGE_SIZE),
             Layout::right_to_left(Align::Center),
             |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
                 if theme::icon(ui, Icon::Close, "×", "Beenden").clicked() {
                     actions.push(Action::Quit);
                 }
                 let (sign, name, hint) = if self.collapsed {
-                    (Icon::Expand, "+", "Aufklappen")
+                    (Icon::Down, "+", "Aufklappen")
                 } else {
-                    (Icon::Collapse, "–", "Einklappen")
+                    (Icon::Up, "–", "Einklappen")
                 };
                 if theme::icon(ui, sign, name, hint).clicked() {
                     self.collapsed = !self.collapsed;
                     self.folded_itself = false;
                 }
-                if theme::icon(ui, Icon::Monitor, "Monitor", "Auf den nächsten Monitor").clicked() {
-                    actions.push(Action::NextMonitor);
-                }
                 let (sign, hint) = if self.muted { (Icon::Muted, "Ton einschalten") } else { (Icon::Sound, "Ton ausschalten") };
                 if theme::icon(ui, sign, hint, hint).clicked() {
                     self.muted = !self.muted;
                     actions.push(Action::Mute(self.muted));
+                }
+                for (sign, hint, step) in [(Icon::Right, "Monitor rechts", 1), (Icon::Left, "Monitor links", -1)] {
+                    if theme::icon(ui, sign, hint, hint).clicked() {
+                        actions.push(Action::Monitor(step));
+                    }
                 }
                 // The rest of the bar moves the window.
                 let rest = ui.available_rect_before_wrap();
@@ -151,73 +165,85 @@ impl View {
                     actions.push(Action::Drag);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     ui.add_space(4.0);
-                    ui.add(Label::new(strong(ui, "Claude", theme::SIZE_TITLE)).selectable(false));
+                    if let Some(usage) = usage {
+                        for (name, window) in [("5-Stunden-Limit", usage.five_hour), ("Wochenlimit", usage.seven_day)] {
+                            if let Some(window) = window {
+                                tip = limit(ui, name, window, usage.fetched_at, now_ms).or(tip);
+                            }
+                        }
+                        ui.add_space(6.0);
+                    }
                     let waiting = cards.iter().filter(|card| card.needs_user()).count();
                     let working = cards.iter().filter(|card| card.state == State::Working).count();
-                    for (count, name, color, text_color) in [
-                        (waiting, "wartet", WAITING, WAITING),
-                        (working, "arbeitet", theme::WORKING, MUTED),
-                        (cards.len() - waiting - working, "fertig", theme::FINISHED, MUTED),
+                    for (count, name, color, filled) in [
+                        (waiting, "wartet", WAITING, true),
+                        (working, "arbeitet", theme::WORKING, false),
+                        (cards.len() - waiting - working, "fertig", theme::FINISHED, true),
                     ] {
                         if count > 0 {
-                            theme::state(ui, &format!("{count} {name}"), color, text_color);
+                            theme::count(ui, count, name, color, filled);
                         }
                     }
                 });
             },
         );
         ui.advance_cursor_after_rect(bar.response.rect);
+        tip
     }
 
-    fn card(&mut self, ui: &mut Ui, card: &Card, locked: bool, actions: &mut Vec<Action>) {
-        let (name, color, text_color) = status(card);
+    fn card(&mut self, ui: &mut Ui, card: &Card, now_ms: u64, locked: bool, actions: &mut Vec<Action>) {
         theme::card(ui, card.needs_user(), |ui| {
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let text = format!("{name} {}", age(card.since_ms));
-                    ui.label(small(text).color(text_color));
-                    ui.add_space(-3.0);
-                    theme::dot(ui, color);
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(Label::new(strong(ui, &card.title, theme::SIZE_TITLE)).truncate());
-                    });
-                });
-            });
-            origin(ui, card, actions);
-            if let Some(prompt) = card.prompt.as_ref().filter(|prompt| **prompt != card.title) {
-                theme::lines(ui, &format!("Auftrag: {prompt}"), theme::SIZE_SMALL, MUTED, 2);
-            }
-            // Requests come before the live lines, whose height changes while working.
+            let open = self.summary(ui, card);
+            // Requests come before the history, whose height changes while working.
             for pending in &card.pending {
                 ui.push_id(pending.id, |ui| self.request(ui, pending, locked, actions));
             }
-            if card.state == State::Waiting && card.pending.is_empty() {
-                ui.label(RichText::new("Wartet auf dich. Antwort nur in der Sitzung möglich.").color(WAITING));
-            }
-            if card.pending.is_empty() {
-                ui.add_space(2.0);
-                result(ui, card, if card.state == State::Finished { 5 } else { 3 });
-                if let Some(action) = &card.action {
-                    theme::lines(ui, &format!("Jetzt: {action}"), theme::SIZE_SMALL, LINK, 1);
-                }
-            }
-            for agent in &card.subagents {
-                ui.add_space(2.0);
-                ui.add(Label::new(small(format!("Agent: {}", if agent.description.is_empty() { &agent.kind } else { &agent.description })).color(theme::TEXT)).truncate());
-                ui.indent("step", |ui| {
-                    ui.add(Label::new(small(agent.step.as_deref().unwrap_or("startet"))).truncate());
-                });
+            if open {
+                details(ui, card, now_ms, actions);
             }
         });
     }
 
-    /// Done sessions, one compact row each. A click shows the whole result.
-    fn done(&mut self, ui: &mut Ui, cards: &[&Card], actions: &mut Vec<Action>) {
-        const SHORT: usize = 4;
+    /// Title, age and at most one line on what matters now. A click opens or closes the
+    /// details. Returns whether they are open.
+    fn summary(&mut self, ui: &mut Ui, card: &Card) -> bool {
+        let open = self.opened.as_ref() == Some(&card.session_id);
+        let (name, color, _) = status(card);
+        let row = theme::row(ui, &format!("Details: {}", card.title), |ui| {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    theme::chevron(ui, open);
+                    ui.add(Label::new(small(age(card.since_ms))).selectable(false));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        theme::mark(ui, color, card.state != State::Working);
+                        ui.add(Label::new(strong(ui, &card.title, theme::SIZE_BODY)).selectable(false).truncate());
+                    });
+                });
+            });
+            // The history says the same in full.
+            if let Some((text, color)) = preview(card).filter(|_| !open || card.state == State::Waiting) {
+                ui.horizontal(|ui| {
+                    ui.add_space(theme::MARK_SIZE + ui.spacing().item_spacing.x);
+                    theme::lines(ui, text, theme::SIZE_SMALL, color, 1);
+                });
+            }
+        });
+        // The mark alone does not tell screen readers the state.
+        ui.ctx().accesskit_node_builder(row.id, |node| node.set_description(name));
+        if row.clicked() {
+            self.opened = (!open).then(|| card.session_id.clone());
+        }
+        self.opened.as_ref() == Some(&card.session_id)
+    }
+
+    /// Done sessions, one line each.
+    fn done(&mut self, ui: &mut Ui, cards: &[&Card], now_ms: u64, actions: &mut Vec<Action>) {
+        const SHORT: usize = 3;
         theme::card(ui, false, |ui| {
             ui.horizontal(|ui| {
-                ui.label(strong(ui, "Erledigt", theme::SIZE_BODY));
+                ui.label(small("Erledigt"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.link(small("Leeren").color(LINK)).clicked() {
                         actions.push(Action::ClearDone);
@@ -228,37 +254,8 @@ impl View {
             for card in cards.iter().take(shown) {
                 ui.add_space(theme::SECTION_GAP);
                 ui.push_id(&card.session_id, |ui| {
-                    let open = self.opened.as_ref() == Some(&card.session_id);
-                    let clicked = theme::row(ui, &format!("Details: {}", card.title), |ui| {
-                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                            ui.horizontal(|ui| {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.add(Label::new(small(format!("vor {}", age(card.since_ms)))).selectable(false));
-                                    theme::dot(ui, status(card).1);
-                                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                        let title = strong(ui, &card.title, theme::SIZE_BODY);
-                                        ui.add(Label::new(title).selectable(false).truncate());
-                                    });
-                                });
-                            });
-                            if open {
-                                result(ui, card, 12);
-                            } else if let Some(question) = &card.question {
-                                theme::lines(ui, question, theme::SIZE_SMALL, status(card).2, 1);
-                            } else if let Some(text) = &card.text {
-                                theme::lines(ui, text, theme::SIZE_SMALL, MUTED, 1);
-                            }
-                        });
-                    })
-                    .clicked();
-                    if open {
-                        if let Some(prompt) = &card.prompt {
-                            theme::lines(ui, &format!("Auftrag: {prompt}"), theme::SIZE_SMALL, MUTED, 2);
-                        }
-                        self::origin(ui, card, actions);
-                    }
-                    if clicked {
-                        self.opened = (!open).then(|| card.session_id.clone());
+                    if self.summary(ui, card) {
+                        details(ui, card, now_ms, actions);
                     }
                 });
             }
@@ -380,63 +377,98 @@ fn inset(ui: &mut Ui, text: &str, max_height: f32) {
     });
 }
 
-/// Project, program, and the way to the window.
-fn origin(ui: &mut Ui, card: &Card, actions: &mut Vec<Action>) {
-    ui.horizontal(|ui| {
-        ui.label(small(format!("{} · {}", card.project, card.source)));
-        if card.source == "VS Code" && ui.link(small("Fenster zeigen").color(LINK)).clicked() {
-            actions.push(Action::ShowProject(card.project.clone()));
-        }
-        if let Some((tokens, size)) = card.context {
-            let percent = tokens as f32 / size as f32 * 100.0;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let text = format!("Kontext {}k · {percent:.0} %", tokens / 1000);
-                ui.add(Label::new(small(text).color(theme::level(percent).0)).truncate());
-            });
-        }
-    });
-}
-
-/// The plan limits side by side. They stay visible while the list is folded.
-fn limits(ui: &mut Ui, usage: &Usage, now_ms: u64) {
-    ui.add_space(theme::SECTION_GAP);
-    let known = [("5 Stunden", usage.five_hour), ("Woche", usage.seven_day)];
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let gap = 20.0;
-        let width = (ui.available_width() - gap - 8.0) / 2.0;
-        ui.add_space(4.0);
-        for (index, (name, window)) in known.into_iter().enumerate() {
-            let Some(window) = window else { continue };
-            if index > 0 {
-                ui.add_space(gap);
-            }
-            ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                limit(ui, name, window, now_ms);
-            });
-        }
-    });
-    let age_ms = now_ms.saturating_sub(usage.fetched_at);
-    if age_ms > STALE_MS {
-        ui.label(small(format!(" Limits: Stand vor {}", age(age_ms))));
+/// The one line under the title, or None if the title is enough.
+fn preview(card: &Card) -> Option<(&str, Color32)> {
+    if !card.pending.is_empty() {
+        return None;
+    }
+    let question = card.question.as_deref().filter(|_| card.fresh).map(|question| (question, WAITING));
+    match card.state {
+        State::Waiting => Some(("Antwort nur in der Sitzung möglich", WAITING)),
+        State::Working => Some((card.action.as_deref().or(card.text.as_deref()).unwrap_or("Denkt nach"), MUTED)),
+        State::Finished => question.or(card.question.as_deref().or(card.text.as_deref()).map(|text| (text, MUTED))),
+        State::Done => question,
     }
 }
 
-fn limit(ui: &mut Ui, name: &str, window: Window, now_ms: u64) {
+/// What happened in this turn, newest first down to the prompt, and where it runs.
+fn details(ui: &mut Ui, card: &Card, now_ms: u64, actions: &mut Vec<Action>) {
+    let (name, color, text_color) = status(card);
+    let ago = |at: Option<u64>| at.map(|at| age(now_ms.saturating_sub(at))).unwrap_or_default();
+    let mut nodes = Vec::new();
+    if let Some(question) = &card.question {
+        let text_color = if card.fresh { WAITING } else { theme::TEXT };
+        nodes.push(Node { text: question.clone(), rows: 6, text_color, ..Node::default() });
+    }
+    for agent in &card.subagents {
+        let task = if agent.description.is_empty() { &agent.kind } else { &agent.description };
+        let step = agent.step.as_deref().unwrap_or("startet");
+        nodes.push(Node { text: format!("Agent {task}: {step}"), rows: 2, ..Node::default() });
+    }
+    let asked = |text: &String| card.question.as_ref() == Some(text);
+    for step in card.steps.iter().filter(|step| !(step.said && asked(&step.text))).take(STEPS) {
+        // The newest words of a finished session are its result.
+        let result = card.state != State::Working && !nodes.iter().any(|node| node.said);
+        nodes.push(Node {
+            text: step.text.clone(),
+            time: ago(step.at_ms),
+            said: step.said,
+            rows: if !step.said { 1 } else if result { 8 } else { 2 },
+            text_color: if step.said { theme::TEXT } else { MUTED },
+            ..Node::default()
+        });
+    }
+    // Sessions remembered by older versions have no steps.
+    if let Some(text) = card.text.as_ref().filter(|text| card.steps.is_empty() && !asked(text)) {
+        nodes.push(Node { text: text.clone(), rows: 8, ..Node::default() });
+    }
+    if let Some(prompt) = &card.prompt {
+        nodes.push(Node { text: format!("Du: {prompt}"), time: ago(card.prompted_at), rows: 3, hollow: true, ..Node::default() });
+    }
+    if let Some(newest) = nodes.first_mut() {
+        newest.color = color;
+        newest.hollow |= card.state == State::Working;
+    }
+    ui.add_space(theme::SECTION_GAP);
+    theme::timeline(ui, &nodes);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some((tokens, size)) = card.context {
+                let percent = tokens as f32 / size as f32 * 100.0;
+                ui.add(Label::new(small(format!("Kontext {percent:.0} %")).color(theme::level(percent).0)).selectable(false))
+                    .on_hover_text(small(format!("{}k von {}k Tokens", tokens / 1000, size / 1000)));
+            }
+            if card.source == "VS Code" && ui.link(small("Fenster zeigen").color(LINK)).clicked() {
+                actions.push(Action::ShowProject(card.project.clone()));
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let text = format!("{name} · {} · {}", card.project, card.source);
+                ui.add(Label::new(small(text).color(text_color)).selectable(false).truncate());
+            });
+        });
+    });
+}
+
+/// A plan limit as a ring with its number. Returns the height of the details while they show.
+fn limit(ui: &mut Ui, name: &str, window: Window, fetched_at: u64, now_ms: u64) -> Option<f32> {
     let left = window.resets_at.map(|at| at.saturating_sub(now_ms));
     // After the reset the old number is wrong, and the new window starts empty.
     let percent = if left == Some(0) { 0.0 } else { window.percent };
-    ui.horizontal(|ui| {
-        ui.label(small(format!("{name} {percent:.0} %")).color(match theme::level(percent).0 {
-            MUTED => theme::TEXT,
-            color => color,
-        }));
+    let mut height = None;
+    theme::gauge(ui, percent, &format!("{name} {percent:.0} %")).on_hover_ui(|ui| {
+        ui.set_width(170.0);
+        ui.label(strong(ui, name, theme::SIZE_BODY));
+        ui.label(small(format!("{percent:.0} % verbraucht")).color(theme::TEXT));
         if let Some(left) = left.filter(|left| *left > 0) {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(small(format!("neu in {}", remaining(left)))));
+            ui.label(small(format!("neu in {}", remaining(left))));
         }
+        let age_ms = now_ms.saturating_sub(fetched_at);
+        if age_ms > STALE_MS {
+            ui.label(small(format!("Stand vor {}", age(age_ms))));
+        }
+        height = Some(ui.min_rect().height());
     });
-    theme::bar(ui, percent, ui.available_width());
+    height
 }
 
 fn remaining(ms: u64) -> String {
@@ -444,16 +476,6 @@ fn remaining(ms: u64) -> String {
         minutes @ 0..60 => format!("{} min", minutes.max(1)),
         minutes @ 60..2880 => format!("{} h {} min", minutes / 60, minutes % 60),
         minutes => format!("{} Tagen", minutes / 1440),
-    }
-}
-
-/// What Claude said, and the question it ended with.
-fn result(ui: &mut Ui, card: &Card, rows: usize) {
-    if let Some(text) = card.text.as_ref().filter(|text| card.question.as_ref() != Some(text)) {
-        theme::lines(ui, text, theme::SIZE_BODY, theme::TEXT, rows);
-    }
-    if let Some(question) = &card.question {
-        theme::lines(ui, question, theme::SIZE_BODY, if card.fresh { WAITING } else { theme::TEXT }, rows);
     }
 }
 

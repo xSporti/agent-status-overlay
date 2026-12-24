@@ -1,5 +1,6 @@
 use agent_status_core::protocol::{Decision, Pending};
 use agent_status_core::snapshot::{Card, State};
+use agent_status_core::transcript::Step;
 use agent_status_core::usage::{Usage, Window};
 use agent_status_overlay::theme::style;
 use agent_status_overlay::view::{Action, LOCK_MS, View, WIDTH};
@@ -31,6 +32,11 @@ fn card(id: &str, state: State, pending: Vec<Pending>) -> Card {
         text: Some("Ich teste.".into()),
         question: None,
         action: Some("Tests laufen".into()),
+        steps: vec![
+            Step { at_ms: Some(9_000), said: false, text: "Tests laufen".into() },
+            Step { at_ms: Some(4_000), said: true, text: "Ich teste.".into() },
+        ],
+        prompted_at: Some(1_000),
         subagents: vec![],
         pending,
     }
@@ -152,21 +158,19 @@ fn long_content_does_not_widen_and_waiting_without_request_is_explained() {
     let mut long = card("a", State::Working, vec![]);
     long.title = "Sehr langer Titel ".repeat(20);
     let mut harness = harness(vec![card("w", State::Waiting, vec![]), long]);
-    harness.get_by_label("Wartet auf dich. Antwort nur in der Sitzung möglich.");
+    harness.get_by_label("Antwort nur in der Sitzung möglich");
+    click(&mut harness, "Details: Titel w");
     for node in harness.get_all_by_role(Role::Button) {
         assert!(node.rect().right() <= WIDTH);
     }
-    let links: Vec<_> = harness.get_all_by_label("Fenster zeigen").collect();
-    links[0].click();
-    drop(links);
-    harness.run_steps(2);
+    click(&mut harness, "Fenster zeigen");
     assert_eq!(harness.state().actions, [Action::ShowProject("proj".into())]);
 }
 
 #[test]
 fn header_buttons_do_not_drag_the_window() {
     let mut harness = harness(vec![card("a", State::Working, vec![])]);
-    for (label, action) in [("Monitor", Some(Action::NextMonitor)), ("–", None), ("×", Some(Action::Quit))] {
+    for (label, action) in [("Monitor links", Some(Action::Monitor(-1))), ("Monitor rechts", Some(Action::Monitor(1))), ("–", None), ("×", Some(Action::Quit))] {
         harness.state_mut().actions.clear();
         click(&mut harness, label);
         assert_eq!(harness.state().actions, action.into_iter().collect::<Vec<_>>(), "{label}");
@@ -190,10 +194,8 @@ fn done_sessions_are_listed_opened_and_cleared() {
     assert!(harness.query_by_label("Details: Titel 5").is_none(), "only the latest are listed");
     click(&mut harness, "Alle 6 anzeigen");
     harness.get_by_label("Details: Titel 5");
-    assert!(harness.query_by_label("Auftrag: mach was").is_some());
-    let before = harness.get_all_by_label("Fenster zeigen").count();
     click(&mut harness, "Details: Titel 0");
-    assert_eq!(harness.get_all_by_label("Fenster zeigen").count(), before + 1, "opened in full");
+    harness.get_by_label("Ich teste.");
     click(&mut harness, "Leeren");
     assert_eq!(harness.state().actions, [Action::ClearDone]);
 }
@@ -218,12 +220,46 @@ fn view_folds_itself_when_only_done_sessions_are_left() {
 fn limits_and_context_are_shown_and_old_questions_do_not_count() {
     let mut old = card("o", State::Done, vec![]);
     (old.question, old.fresh) = (Some("Weiter?".into()), false);
-    let harness = harness(vec![card("a", State::Working, vec![]), old]);
-    for label in ["5 Stunden 69 %", "neu in 1 h 30 min", "Kontext 380k · 95 %", "1 fertig", "Weiter?"] {
+    let mut harness = harness(vec![card("a", State::Working, vec![]), old]);
+    for label in ["5-Stunden-Limit 69 %", "Wochenlimit 0 %", "1 arbeitet", "1 fertig"] {
         harness.get_by_label(label);
     }
-    harness.get_by_label("Woche 0 %"); // Its reset has passed.
+    // The reset of the week has passed.
+    assert!(harness.query_by_label("Weiter?").is_none(), "old questions wait in the details");
     assert!(harness.query_by_label("1 wartet").is_none());
+    click(&mut harness, "Details: Titel o");
+    harness.get_by_label("Weiter?");
+    harness.get_by_label("Kontext 95 %");
+}
+
+#[test]
+fn preview_is_short_and_the_history_opens_on_click() {
+    let mut harness = harness(vec![card("a", State::Working, vec![]), card("b", State::Working, vec![])]);
+    assert_eq!(harness.get_all_by_label("Tests laufen").count(), 2, "one line each");
+    for hidden in ["Ich teste.", "Du: mach was", "Kontext 95 %", "Fenster zeigen"] {
+        assert!(harness.query_by_label(hidden).is_none(), "{hidden}");
+    }
+    click(&mut harness, "Details: Titel a");
+    for shown in ["Ich teste.", "Du: mach was", "Kontext 95 %", "arbeitet · proj · VS Code"] {
+        harness.get_by_label(shown);
+    }
+    click(&mut harness, "Details: Titel b");
+    harness.get_by_label("Du: mach was"); // Only one is open.
+    click(&mut harness, "Details: Titel b");
+    assert!(harness.query_by_label("Du: mach was").is_none());
+}
+
+#[test]
+fn limit_details_show_on_hover_and_fit_the_folded_window() {
+    let mut harness = harness(vec![card("a", State::Working, vec![])]);
+    click(&mut harness, "–");
+    let folded = harness.state().height;
+    harness.get_by_label("5-Stunden-Limit 69 %").hover();
+    harness.run_steps(60);
+    harness.get_by_label("69 % verbraucht");
+    harness.get_by_label("neu in 1 h 30 min");
+    let bottom = harness.get_by_label("neu in 1 h 30 min").rect().bottom();
+    assert!(bottom > folded && bottom < harness.state().height, "the window grows to hold the tooltip");
 }
 
 #[test]
