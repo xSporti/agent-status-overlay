@@ -3,20 +3,93 @@
 Overlay für Windows: zeigt den Status aller Claude-Code-Sitzungen (VS Code, CLI, Desktop) und
 beantwortet Freigaben, Fragen und Pläne per Klick. Aufbau und Entscheidungen: [PLAN.md](PLAN.md). Aussehen: [STYLE.md](STYLE.md).
 
+## Voraussetzungen
+
+- Windows 10 oder 11
+- [Claude Code](https://claude.com/claude-code), angemeldet (VS-Code-Erweiterung, CLI oder Desktop)
+- [Git](https://git-scm.com/download/win)
+- [Rust](https://rustup.rs) (aktuelle stabile Version, MSVC-Toolchain). Fehlen die Visual Studio Build Tools mit
+  `Desktopentwicklung mit C++`, bietet `rustup-init` die Installation an.
+
+Fertige Downloads gibt es nicht, du baust selbst.
+
 ## Einrichten
 
+Alle Befehle in PowerShell.
+
+**1. Holen und bauen**
+
 ```powershell
+git clone https://github.com/xSporti/agent-status-overlay.git
+cd agent-status-overlay
 cargo build --release
-.\target\release\agent-status.exe install     # Hook in ~/.claude/settings.json (mit Backup) und Startmenü-Eintrag
-.\target\release\agent-status-overlay.exe     # startet das Overlay
 ```
 
-Danach startet das Overlay auch über `agent-status` im Startmenü. Läuft es schon, wird es angezeigt.
+**2. An einen festen Ort kopieren**
 
-Hook und Startmenü-Eintrag zeigen auf den Ordner der exe, mit der `install` lief. Nach einem Umzug `install` erneut ausführen.
-Entfernen: `agent-status.exe uninstall`.
+So kannst du den Quellordner später verschieben oder `cargo clean` ausführen, ohne dass etwas kaputtgeht.
 
-Autostart: Wert `agent-status` mit dem Pfad des Overlays unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+```powershell
+$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
+New-Item -ItemType Directory -Force $ziel | Out-Null
+Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $ziel
+```
+
+**3. Hook eintragen und starten**
+
+```powershell
+& "$ziel\agent-status.exe" install
+& "$ziel\agent-status-overlay.exe"
+```
+
+`install` trägt den Hook für Freigaben in `~/.claude/settings.json` ein (vorhandene Datei wird vorher gesichert) und
+legt den Startmenü-Eintrag `agent-status` an. Beides zeigt auf den Ordner der exe, mit der `install` lief.
+
+**4. Autostart einschalten**
+
+```powershell
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status -Value "`"$ziel\agent-status-overlay.exe`""
+```
+
+Ab der nächsten Anmeldung startet das Overlay von selbst. Wieder ausschalten:
+
+```powershell
+Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
+```
+
+**5. Prüfen**
+
+Starte eine neue Claude-Code-Sitzung und gib ihr einen Auftrag. Das Overlay erscheint und zeigt sie an.
+Solange keine Sitzung läuft, bleibt es unsichtbar. Das Tray-Symbol (eventuell hinter dem Pfeil `^`) zeigt es trotzdem.
+
+Das Overlay liegt standardmäßig auf `\\.\DISPLAY2`, ohne diesen auf einem anderen Nebenmonitor, sonst auf dem
+einzigen Monitor. Mit den Pfeilen `‹` und `›` oder durch Ziehen verschiebst du es.
+
+## Aktualisieren
+
+Zuerst das Overlay über das Tray-Symbol beenden (Rechtsklick, `Beenden`), sonst lässt sich die exe nicht
+überschreiben. Dann im Quellordner:
+
+```powershell
+git pull
+cargo build --release
+$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
+Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $ziel
+& "$ziel\agent-status.exe" install
+& "$ziel\agent-status-overlay.exe"
+```
+
+## Entfernen
+
+Overlay über das Tray-Symbol beenden, dann:
+
+```powershell
+$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
+& "$ziel\agent-status.exe" uninstall   # Hook und Startmenü-Eintrag
+Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
+Remove-Item -Recurse $ziel
+Remove-Item -Recurse "$env:APPDATA\agent-status"   # Einstellungen und Verlauf
+```
 
 ## Verhalten
 
