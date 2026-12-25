@@ -137,3 +137,7 @@ Schritten (Beschreibungen, sonst auch Befehle).
 cargo test             # Logik, Pipe und UI ohne Fenster
 python tests/e2e.py    # gegen echtes Claude Code, verbraucht wenige Haiku-Tokens
 ```
+
+## Lizenz
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md): Nutzen, ändern und weitergeben ist für nicht-kommerzielle Zwecke erlaubt, kommerziell nicht.

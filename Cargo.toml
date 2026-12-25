@@ -5,6 +5,7 @@ members = ["crates/core", "crates/cli", "crates/overlay"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
 agent-status-core = { path = "crates/core" }

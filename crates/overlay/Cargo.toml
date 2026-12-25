@@ -2,6 +2,7 @@
 name = "agent-status-overlay"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 agent-status-core.workspace = true
