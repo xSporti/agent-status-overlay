@@ -1,7 +1,8 @@
 # agent-status
 
 Overlay for Windows: shows the status of all Claude Code sessions (VS Code, CLI, Desktop) and answers permission
-requests, questions and plans with a click. The user interface is in German.
+requests, questions and plans with a click. The user interface is available in English
+and German.
 
 UI style guide: [STYLE.md](STYLE.md).
 
@@ -66,7 +67,7 @@ Move it with the `‹` and `›` arrows or by dragging.
 
 ## Update
 
-Quit the overlay through the tray icon (right click, `Beenden`), replace `agent-status.exe` and start it again.
+Quit the overlay through the tray icon (right click, `Quit`), replace `agent-status.exe` and start it again.
 
 Coming from 1.0.0: delete `agent-status-overlay.exe` and, if you enabled autostart, run the [Autostart](#autostart)
 command again.
@@ -88,12 +89,14 @@ Commands such as `status` or `uninstall` need `| Out-Host` so that PowerShell wa
 ## Behavior
 
 - A left click on the tray icon shows or hides the overlay, even when no session is running.
-  Right click: `Anzeigen`/`Verstecken` (show/hide) and `Beenden` (quit). Windows puts new icons behind the `^` arrow at first.
+  Right click: `Show`/`Hide`, `Sprache / Language` and `Quit`. Windows puts new icons behind the `^` arrow at first.
+- The language is German if Windows is shown in German, otherwise English. `Sprache / Language` in the tray menu switches
+  it at once and remembers the choice. The description of the Start menu entry follows on the next start.
 - A hidden overlay stays hidden until you show it again. Sounds still play.
 - Otherwise it is visible while a session is working, waiting or has finished within the last 24 hours.
 - Each session shows title, age and one line: the current step or the result.
   A click expands the latest steps, your task, project and context size.
-- If the answer ends with a question, the session shows as `Rückfrage` (follow-up question) in orange.
+- If the answer ends with a question, the session shows as `question` in orange.
 - The rings at the top show the 5-hour limit on the left and the weekly limit on the right, in percent. Hovering shows
   the name and the time until reset. They turn orange from 75 % and red from 90 %. Next to them: how many sessions are
   waiting, working and finished.
@@ -101,7 +104,7 @@ Commands such as `status` or `uninstall` need `| Out-Host` so that PowerShell wa
   30 minutes and no longer count as waiting. Open permission requests stay orange.
 - Two quiet tones mean a session needs input, a single tone means it is finished.
   The speaker button turns them off and on.
-- `Erledigt` (done) lists finished sessions, including closed ones. `Leeren` (clear) tidies up.
+- `Done` lists finished sessions, including closed ones. `Clear` tidies up.
   If only done sessions are left, the overlay collapses to a bar.
 - Without a running overlay, Claude asks in VS Code as usual.
 - VS Code and the overlay show the same request. The first answer wins.
@@ -114,10 +117,11 @@ Settings: `%APPDATA%\agent-status\config.json`
 | `display` | Number from `\\.\DISPLAY<n>` | 2 |
 | `right`, `top` | Distance from the right and top edge in pixels | 16 |
 | `finished_minutes` | How long finished sessions keep a full card | 10 |
-| `done_hours` | How long they are listed under `Erledigt`, counted from the end | 24 |
+| `done_hours` | How long they are listed under `Done`, counted from the end | 24 |
 | `highlight_minutes` | How long follow-up questions and results stay colored | 30 |
 | `usage_minutes` | Interval for fetching the limits while something is running (otherwise six times as long). `0` turns it off | 5 |
 | `sound` | Sounds on or off | `true` |
+| `language` | `"de"` or `"en"`. `null` follows Windows | `null` |
 
 Claude Code fetches the limits itself: the overlay calls `claude -p /usage` (costs no tokens) and then reads the cache
 in `~/.claude.json`. It does not touch your login credentials. Should the call ever trigger a model request, the overlay

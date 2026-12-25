@@ -63,6 +63,14 @@ impl History {
         self.changed |= self.entries.len() != before;
     }
 
+    pub fn update(&mut self, mut change: impl FnMut(&mut Entry)) {
+        for entry in &mut self.entries {
+            let before = entry.clone();
+            change(entry);
+            self.changed |= *entry != before;
+        }
+    }
+
     pub fn hide(&mut self, which: impl Fn(&Entry) -> bool) {
         for entry in self.entries.iter_mut().filter(|entry| !entry.hidden && which(entry)) {
             entry.hidden = true;

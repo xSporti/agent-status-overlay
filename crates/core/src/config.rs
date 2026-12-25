@@ -1,3 +1,4 @@
+use crate::language::Language;
 use crate::snapshot::Keep;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -20,11 +21,23 @@ pub struct Config {
     pub usage_minutes: u64,
     /// Quiet sounds when a session needs the user or is finished.
     pub sound: bool,
+    /// Chosen in the tray. None follows Windows.
+    pub language: Option<Language>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { display: 2, right: 16, top: 16, finished_minutes: 10, done_hours: 24, highlight_minutes: 30, usage_minutes: 5, sound: true }
+        Self {
+            display: 2,
+            right: 16,
+            top: 16,
+            finished_minutes: 10,
+            done_hours: 24,
+            highlight_minutes: 30,
+            usage_minutes: 5,
+            sound: true,
+            language: None,
+        }
     }
 }
 

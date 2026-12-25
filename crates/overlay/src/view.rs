@@ -1,5 +1,6 @@
 //! Draws the cards and reports what the user did. Knows nothing about windows or pipes.
 
+use agent_status_core::language::tr;
 use agent_status_core::protocol::{Decision, Kind, Pending, Question, suggestion_label};
 use agent_status_core::snapshot::{Card, State};
 use agent_status_core::usage::{Usage, Window};
@@ -137,24 +138,24 @@ impl View {
             Layout::right_to_left(Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if theme::icon(ui, Icon::Close, "×", "Beenden").clicked() {
+                if theme::icon(ui, Icon::Close, "×", tr("Beenden", "Quit")).clicked() {
                     actions.push(Action::Quit);
                 }
                 let (sign, name, hint) = if self.collapsed {
-                    (Icon::Down, "+", "Aufklappen")
+                    (Icon::Down, "+", tr("Aufklappen", "Expand"))
                 } else {
-                    (Icon::Up, "–", "Einklappen")
+                    (Icon::Up, "–", tr("Einklappen", "Collapse"))
                 };
                 if theme::icon(ui, sign, name, hint).clicked() {
                     self.collapsed = !self.collapsed;
                     self.folded_itself = false;
                 }
-                let (sign, hint) = if self.muted { (Icon::Muted, "Ton einschalten") } else { (Icon::Sound, "Ton ausschalten") };
+                let (sign, hint) = if self.muted { (Icon::Muted, tr("Ton einschalten", "Turn sound on")) } else { (Icon::Sound, tr("Ton ausschalten", "Turn sound off")) };
                 if theme::icon(ui, sign, hint, hint).clicked() {
                     self.muted = !self.muted;
                     actions.push(Action::Mute(self.muted));
                 }
-                for (sign, hint, step) in [(Icon::Right, "Monitor rechts", 1), (Icon::Left, "Monitor links", -1)] {
+                for (sign, hint, step) in [(Icon::Right, tr("Monitor rechts", "Monitor to the right"), 1), (Icon::Left, tr("Monitor links", "Monitor to the left"), -1)] {
                     if theme::icon(ui, sign, hint, hint).clicked() {
                         actions.push(Action::Monitor(step));
                     }
@@ -168,7 +169,7 @@ impl View {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.add_space(4.0);
                     if let Some(usage) = usage {
-                        for (name, window) in [("5-Stunden-Limit", usage.five_hour), ("Wochenlimit", usage.seven_day)] {
+                        for (name, window) in [(tr("5-Stunden-Limit", "5-hour limit"), usage.five_hour), (tr("Wochenlimit", "Weekly limit"), usage.seven_day)] {
                             if let Some(window) = window {
                                 tip = limit(ui, name, window, usage.fetched_at, now_ms).or(tip);
                             }
@@ -178,9 +179,9 @@ impl View {
                     let waiting = cards.iter().filter(|card| card.needs_user()).count();
                     let working = cards.iter().filter(|card| card.state == State::Working).count();
                     for (count, name, color, filled) in [
-                        (waiting, "wartet", WAITING, true),
-                        (working, "arbeitet", theme::WORKING, false),
-                        (cards.len() - waiting - working, "fertig", theme::FINISHED, true),
+                        (waiting, tr("wartet", "waiting"), WAITING, true),
+                        (working, tr("arbeitet", "working"), theme::WORKING, false),
+                        (cards.len() - waiting - working, tr("fertig", "finished"), theme::FINISHED, true),
                     ] {
                         if count > 0 {
                             theme::count(ui, count, name, color, filled);
@@ -243,9 +244,9 @@ impl View {
         const SHORT: usize = 3;
         theme::card(ui, false, |ui| {
             ui.horizontal(|ui| {
-                ui.label(small("Erledigt"));
+                ui.label(small(tr("Erledigt", "Done")));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.link(small("Leeren").color(LINK)).clicked() {
+                    if ui.link(small(tr("Leeren", "Clear")).color(LINK)).clicked() {
                         actions.push(Action::ClearDone);
                     }
                 });
@@ -261,7 +262,9 @@ impl View {
             }
             if cards.len() > SHORT {
                 ui.add_space(theme::SECTION_GAP);
-                let text = if self.all_done { "Weniger anzeigen".into() } else { format!("Alle {} anzeigen", cards.len()) };
+                let count = cards.len();
+                let all = tr(format!("Alle {count} anzeigen"), format!("Show all {count}"));
+                let text = if self.all_done { tr("Weniger anzeigen", "Show less").into() } else { all };
                 if ui.link(small(text).color(LINK)).clicked() {
                     self.all_done = !self.all_done;
                 }
@@ -284,25 +287,25 @@ impl View {
                     }
                     ui.push_id(index, |ui| ask(ui, question, &mut draft.answers[index], actions));
                 }
-                ("Antworten", answers(&questions, &draft.answers).map(Decision::Answer))
+                (tr("Antworten", "Answer"), answers(&questions, &draft.answers).map(Decision::Answer))
             }
             Kind::Plan(plan) => {
-                ui.label(strong(ui, "Plan freigeben?", theme::SIZE_BODY));
+                ui.label(strong(ui, tr("Plan freigeben?", "Approve plan?"), theme::SIZE_BODY));
                 inset(ui, &plan, 280.0);
-                ("Plan freigeben", Some(Decision::Allow))
+                (tr("Plan freigeben", "Approve plan"), Some(Decision::Allow))
             }
             Kind::Permission => {
-                ui.label(strong(ui, format!("{} erlauben?", pending.tool_name), theme::SIZE_BODY));
+                ui.label(strong(ui, tr(format!("{} erlauben?", pending.tool_name), format!("Allow {}?", pending.tool_name)), theme::SIZE_BODY));
                 let (description, detail) = pending.explained();
                 if let Some(description) = description {
                     ui.add(Label::new(description).wrap());
                 }
                 inset(ui, &detail, 160.0);
-                ("Erlauben", Some(Decision::Allow))
+                (tr("Erlauben", "Allow"), Some(Decision::Allow))
             }
         };
         ui.add_space(2.0);
-        if theme::field(ui, &mut draft.reason, "Grund bei Ablehnung (optional)").clicked() {
+        if theme::field(ui, &mut draft.reason, tr("Grund bei Ablehnung (optional)", "Reason for denying (optional)")).clicked() {
             actions.push(Action::TakeKeyboard);
         }
         ui.add_space(2.0);
@@ -314,12 +317,12 @@ impl View {
             {
                 actions.push(Action::Decide(pending.id, decision));
             }
-            if theme::button(ui, "Ablehnen", width, !locked, false).clicked() {
+            if theme::button(ui, tr("Ablehnen", "Deny"), width, !locked, false).clicked() {
                 actions.push(Action::Decide(pending.id, Decision::Deny(draft.reason.clone())));
             }
         });
         if !pending.suggestions.is_empty() && !matches!(pending.kind(), Kind::Question(_)) {
-            ui.collapsing(small("Erlauben und merken"), |ui| {
+            ui.collapsing(small(tr("Erlauben und merken", "Allow and remember")), |ui| {
                 for (index, suggestion) in pending.suggestions.iter().enumerate() {
                     let button = Button::new(small(suggestion_label(suggestion)).color(theme::TEXT)).wrap();
                     if ui.add_enabled(!locked, button).clicked() {
@@ -343,7 +346,7 @@ fn ask(ui: &mut Ui, question: &Question, (chosen, text): &mut (Vec<usize>, Strin
             text.clear();
         }
     }
-    let field = theme::field(ui, text, "Eigene Antwort");
+    let field = theme::field(ui, text, tr("Eigene Antwort", "Your own answer"));
     if field.clicked() {
         actions.push(Action::TakeKeyboard);
     }
@@ -384,8 +387,8 @@ fn preview(card: &Card) -> Option<(&str, Color32)> {
     }
     let question = card.question.as_deref().filter(|_| card.fresh).map(|question| (question, WAITING));
     match card.state {
-        State::Waiting => Some(("Antwort nur in der Sitzung möglich", WAITING)),
-        State::Working => Some((card.action.as_deref().or(card.text.as_deref()).unwrap_or("Denkt nach"), MUTED)),
+        State::Waiting => Some((tr("Antwort nur in der Sitzung möglich", "Can only be answered in the session"), WAITING)),
+        State::Working => Some((card.action.as_deref().or(card.text.as_deref()).unwrap_or(tr("Denkt nach", "Thinking")), MUTED)),
         State::Finished => question.or(card.question.as_deref().or(card.text.as_deref()).map(|text| (text, MUTED))),
         State::Done => question,
     }
@@ -402,7 +405,7 @@ fn details(ui: &mut Ui, card: &Card, now_ms: u64, actions: &mut Vec<Action>) {
     }
     for agent in &card.subagents {
         let task = if agent.description.is_empty() { &agent.kind } else { &agent.description };
-        let step = agent.step.as_deref().unwrap_or("startet");
+        let step = agent.step.as_deref().unwrap_or(tr("startet", "starting"));
         nodes.push(Node { text: format!("Agent {task}: {step}"), rows: 2, ..Node::default() });
     }
     let asked = |text: &String| card.question.as_ref() == Some(text);
@@ -423,7 +426,7 @@ fn details(ui: &mut Ui, card: &Card, now_ms: u64, actions: &mut Vec<Action>) {
         nodes.push(Node { text: text.clone(), rows: 8, ..Node::default() });
     }
     if let Some(prompt) = &card.prompt {
-        nodes.push(Node { text: format!("Du: {prompt}"), time: ago(card.prompted_at), rows: 3, hollow: true, ..Node::default() });
+        nodes.push(Node { text: format!("{}: {prompt}", tr("Du", "You")), time: ago(card.prompted_at), rows: 3, hollow: true, ..Node::default() });
     }
     if let Some(newest) = nodes.first_mut() {
         newest.color = color;
@@ -435,10 +438,10 @@ fn details(ui: &mut Ui, card: &Card, now_ms: u64, actions: &mut Vec<Action>) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some((tokens, size)) = card.context {
                 let percent = tokens as f32 / size as f32 * 100.0;
-                ui.add(Label::new(small(format!("Kontext {percent:.0} %")).color(theme::level(percent).0)).selectable(false))
-                    .on_hover_text(small(format!("{}k von {}k Tokens", tokens / 1000, size / 1000)));
+                ui.add(Label::new(small(format!("{} {}", tr("Kontext", "Context"), share(percent))).color(theme::level(percent).0)).selectable(false))
+                    .on_hover_text(small(format!("{}k {} {}k {}", tokens / 1000, tr("von", "of"), size / 1000, tr("Tokens", "tokens"))));
             }
-            if card.source == "VS Code" && ui.link(small("Fenster zeigen").color(LINK)).clicked() {
+            if card.source == "VS Code" && ui.link(small(tr("Fenster zeigen", "Show window")).color(LINK)).clicked() {
                 actions.push(Action::ShowProject(card.project.clone()));
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -455,39 +458,43 @@ fn limit(ui: &mut Ui, name: &str, window: Window, fetched_at: u64, now_ms: u64) 
     // After the reset the old number is wrong, and the new window starts empty.
     let percent = if left == Some(0) { 0.0 } else { window.percent };
     let mut height = None;
-    theme::gauge(ui, percent, &format!("{name} {percent:.0} %")).on_hover_ui(|ui| {
+    theme::gauge(ui, percent, &format!("{name} {}", share(percent))).on_hover_ui(|ui| {
         ui.set_width(170.0);
         ui.label(strong(ui, name, theme::SIZE_BODY));
-        ui.label(small(format!("{percent:.0} % verbraucht")).color(theme::TEXT));
+        ui.label(small(format!("{} {}", share(percent), tr("verbraucht", "used"))).color(theme::TEXT));
         if let Some(left) = left.filter(|left| *left > 0) {
-            ui.label(small(format!("neu in {}", remaining(left))));
+            ui.label(small(format!("{} {}", tr("neu in", "resets in"), remaining(left))));
         }
         let age_ms = now_ms.saturating_sub(fetched_at);
         if age_ms > STALE_MS {
-            ui.label(small(format!("Stand vor {}", age(age_ms))));
+            ui.label(small(tr(format!("Stand vor {}", age(age_ms)), format!("Updated {} ago", age(age_ms)))));
         }
         height = Some(ui.min_rect().height());
     });
     height
 }
 
+fn share(percent: f32) -> String {
+    tr(format!("{percent:.0} %"), format!("{percent:.0}%"))
+}
+
 fn remaining(ms: u64) -> String {
     match ms / 60_000 {
         minutes @ 0..60 => format!("{} min", minutes.max(1)),
         minutes @ 60..2880 => format!("{} h {} min", minutes / 60, minutes % 60),
-        minutes => format!("{} Tagen", minutes / 1440),
+        minutes => format!("{} {}", minutes / 1440, tr("Tagen", "days")),
     }
 }
 
 /// Name, dot color and text color. Only what needs the user gets colored text.
 fn status(card: &Card) -> (&'static str, Color32, Color32) {
     match card.state {
-        State::Waiting => ("wartet", WAITING, WAITING),
-        State::Working => ("arbeitet", theme::WORKING, MUTED),
+        State::Waiting => (tr("wartet", "waiting"), WAITING, WAITING),
+        State::Working => (tr("arbeitet", "working"), theme::WORKING, MUTED),
         // Older ones were mostly continued in another chat, so they lose their color.
-        _ if !card.fresh => (if card.question.is_some() { "Rückfrage" } else { "fertig" }, MUTED, MUTED),
-        _ if card.question.is_some() => ("Rückfrage", WAITING, WAITING),
-        _ => ("fertig", theme::FINISHED, MUTED),
+        _ if !card.fresh => (if card.question.is_some() { tr("Rückfrage", "question") } else { tr("fertig", "finished") }, MUTED, MUTED),
+        _ if card.question.is_some() => (tr("Rückfrage", "question"), WAITING, WAITING),
+        _ => (tr("fertig", "finished"), theme::FINISHED, MUTED),
     }
 }
 

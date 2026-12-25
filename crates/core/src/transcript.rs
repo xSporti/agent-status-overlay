@@ -1,5 +1,6 @@
 //! Reads what a session is doing from the end of its transcript.
 
+use crate::language::tr;
 use crate::one_line;
 use crate::usage::unix_ms;
 use serde::{Deserialize, Serialize};
@@ -98,6 +99,13 @@ impl Reader {
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
         found
+    }
+
+    /// Has every transcript read again. The old results stay as fallback, see `cached`.
+    pub fn expire(&mut self) {
+        for (modified, len, _) in self.cache.values_mut() {
+            (*modified, *len) = (0, u64::MAX);
+        }
     }
 
     fn locate(&mut self, claude_dir: &Path, session_id: &str) -> Option<PathBuf> {
@@ -202,7 +210,7 @@ pub fn parse(tail: &str) -> Activity {
                     break;
                 }
                 if activity.text.is_none() && activity.action.is_none() && is_interruption(content) {
-                    let text = "Von dir abgebrochen.".to_owned();
+                    let text = tr("Von dir abgebrochen.", "Stopped by you.").to_owned();
                     activity.steps.push(Step { at_ms, said: true, text: text.clone() });
                     activity.text = Some(text);
                 }
@@ -286,25 +294,28 @@ pub fn tool_summary(name: &str, input: &Value) -> String {
     }
 }
 
-/// Says in words what a tool call does, such as `Liest theme.rs`.
+/// Says in words what a tool call does, such as `Reading theme.rs`.
 pub fn tool_action(name: &str, input: &Value) -> String {
     let text = |key: &str| input[key].as_str().map(|text| one_line(text, 140)).filter(|text| !text.is_empty());
     let file = |key: &str| text(key).map(|path| path.rsplit(['/', '\\']).next().unwrap_or_default().to_owned());
     let sentence = |verb: &str, object: Option<String>| object.map(|object| format!("{verb} {object}"));
     let known = match name {
-        "Bash" | "PowerShell" => text("description").or_else(|| sentence("Führt aus:", text("command"))),
-        "Read" => sentence("Liest", file("file_path")),
-        "Edit" | "MultiEdit" => sentence("Bearbeitet", file("file_path")),
-        "Write" => sentence("Schreibt", file("file_path")),
-        "NotebookEdit" => sentence("Bearbeitet", file("notebook_path")),
-        "Grep" | "Glob" => sentence("Sucht nach", text("pattern")),
-        "WebSearch" => sentence("Sucht im Web:", text("query")),
-        "WebFetch" => sentence("Liest", text("url")),
-        "Agent" | "Task" => sentence("Startet Agent:", text("description")),
-        "Skill" => sentence("Nutzt Skill", text("skill")),
-        "AskUserQuestion" => Some("Stellt dir eine Frage".into()),
-        "ExitPlanMode" => Some("Legt dir einen Plan vor".into()),
-        _ => name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, tool)| format!("Nutzt {server}: {tool}")),
+        "Bash" | "PowerShell" => text("description").or_else(|| sentence(tr("Führt aus:", "Running:"), text("command"))),
+        "Read" => sentence(tr("Liest", "Reading"), file("file_path")),
+        "Edit" | "MultiEdit" => sentence(tr("Bearbeitet", "Editing"), file("file_path")),
+        "Write" => sentence(tr("Schreibt", "Writing"), file("file_path")),
+        "NotebookEdit" => sentence(tr("Bearbeitet", "Editing"), file("notebook_path")),
+        "Grep" | "Glob" => sentence(tr("Sucht nach", "Searching for"), text("pattern")),
+        "WebSearch" => sentence(tr("Sucht im Web:", "Searching the web:"), text("query")),
+        "WebFetch" => sentence(tr("Liest", "Reading"), text("url")),
+        "Agent" | "Task" => sentence(tr("Startet Agent:", "Starting agent:"), text("description")),
+        "Skill" => sentence(tr("Nutzt Skill", "Using skill"), text("skill")),
+        "AskUserQuestion" => Some(tr("Stellt dir eine Frage", "Asking you a question").into()),
+        "ExitPlanMode" => Some(tr("Legt dir einen Plan vor", "Showing you a plan").into()),
+        _ => name
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+            .map(|(server, tool)| format!("{} {server}: {tool}", tr("Nutzt", "Using"))),
     };
     known.unwrap_or_else(|| tool_summary(name, input))
 }

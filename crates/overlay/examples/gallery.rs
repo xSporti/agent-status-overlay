@@ -1,8 +1,9 @@
 //! Shows the overlay with made-up sessions, to check the look: `cargo run --example gallery -- <scene>`.
-//! Scenes: permission, question, plan, status. Append `open` for the details of the working session, `solid` to see the window without blur
-//! and a number for the distance from the right edge.
+//! Scenes: permission, question, plan, status. Append `open` for the details of the working session, `solid` to see the window without blur,
+//! `english` for the English texts (the sessions stay German) and a number for the distance from the right edge.
 
 use agent_status_core::config::Config;
+use agent_status_core::language::{self, Language};
 use agent_status_core::protocol::Pending;
 use agent_status_core::snapshot::{Card, State};
 use agent_status_core::transcript::{Step, Subagent};
@@ -32,6 +33,9 @@ fn main() -> eframe::Result {
     // Shows the details of the working session.
     let open = arguments.iter().any(|argument| argument == "open");
     let solid = arguments.iter().any(|argument| argument == "solid");
+    if arguments.iter().any(|argument| argument == "english") {
+        language::set(Language::English);
+    }
     let right = arguments.iter().find_map(|argument| argument.parse().ok()).unwrap_or(16);
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()

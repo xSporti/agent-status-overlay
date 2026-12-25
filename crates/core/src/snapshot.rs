@@ -114,6 +114,19 @@ impl Collector {
         self.history.save();
     }
 
+    /// Words all steps anew after the language changed. Steps whose transcript is gone stay as they are.
+    pub fn retell(&mut self) {
+        let Self { claude_dir, reader, history, .. } = self;
+        reader.expire();
+        history.update(|entry| {
+            let activity = reader.activity(claude_dir, &entry.session_id);
+            if !activity.steps.is_empty() {
+                entry.steps = activity.steps;
+                entry.text = activity.text.or(entry.text.take());
+            }
+        });
+    }
+
     pub fn sessions(&self) -> Vec<Session> {
         let own = usage::own_dir();
         let ours = |session: &Session| Path::new(&session.cwd.to_lowercase()) == Path::new(&own.to_string_lossy().to_lowercase());

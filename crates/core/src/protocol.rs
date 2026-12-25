@@ -1,5 +1,6 @@
 //! `PermissionRequest` hook input and output.
 
+use crate::language::tr;
 use crate::transcript::tool_summary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -133,7 +134,7 @@ impl Pending {
                 json!({"behavior": "allow", "updatedPermissions": [self.suggestions.get(*index)?]})
             }
             Decision::Deny(message) => {
-                let message = if message.trim().is_empty() { "Vom Nutzer abgelehnt." } else { message.trim() };
+                let message = if message.trim().is_empty() { tr("Vom Nutzer abgelehnt.", "Denied by the user.") } else { message.trim() };
                 json!({"behavior": "deny", "message": message})
             }
             Decision::Answer(answers) => {
@@ -162,11 +163,11 @@ impl Pending {
 /// Says exactly what an "always allow" entry changes and where it is stored.
 pub fn suggestion_label(suggestion: &Value) -> String {
     let scope = match suggestion["destination"].as_str() {
-        Some("session") => "nur diese Sitzung",
-        Some("localSettings") => "Projekt, lokal",
-        Some("projectSettings") => "Projekt, geteilt",
-        Some("userSettings") => "alle Projekte",
-        _ => "Ziel unbekannt",
+        Some("session") => tr("nur diese Sitzung", "this session only"),
+        Some("localSettings") => tr("Projekt, lokal", "project, local"),
+        Some("projectSettings") => tr("Projekt, geteilt", "project, shared"),
+        Some("userSettings") => tr("alle Projekte", "all projects"),
+        _ => tr("Ziel unbekannt", "unknown target"),
     };
     let what = match suggestion["type"].as_str() {
         Some("addRules") => {
@@ -177,7 +178,7 @@ pub fn suggestion_label(suggestion: &Value) -> String {
                     let tool = rule["toolName"].as_str().unwrap_or("?");
                     match rule["ruleContent"].as_str() {
                         Some(content) => format!("{tool}({content})"),
-                        None => format!("{tool} (alles)"),
+                        None => format!("{tool} ({})", tr("alles", "everything")),
                     }
                 })
                 .collect();
@@ -185,9 +186,9 @@ pub fn suggestion_label(suggestion: &Value) -> String {
         }
         Some("addDirectories") => {
             let dirs = suggestion["directories"].as_array().map(Vec::as_slice).unwrap_or_default();
-            format!("Ordner: {}", dirs.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+            format!("{}: {}", tr("Ordner", "Folders"), dirs.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
         }
-        Some("setMode") => format!("Modus: {}", suggestion["mode"].as_str().unwrap_or("?")),
+        Some("setMode") => format!("{}: {}", tr("Modus", "Mode"), suggestion["mode"].as_str().unwrap_or("?")),
         _ => suggestion.to_string(),
     };
     format!("{what} [{scope}]")

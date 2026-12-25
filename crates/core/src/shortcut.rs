@@ -1,5 +1,6 @@
 //! The start menu entry of the overlay.
 
+use crate::language::tr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,7 +23,7 @@ pub fn create(link: &Path, exe: &Path, icon: &Path) -> io::Result<()> {
         $link.TargetPath = $env:AGENT_STATUS_EXE
         $link.WorkingDirectory = Split-Path -LiteralPath $env:AGENT_STATUS_EXE
         $link.IconLocation = $env:AGENT_STATUS_ICON + ',0'
-        $link.Description = 'Status und Freigaben für Claude-Sitzungen'
+        $link.Description = $env:AGENT_STATUS_TEXT
         $link.Save()";
     // The full path, because a bare name would first be looked up beside our own program,
     // for example in the downloads folder.
@@ -32,11 +33,16 @@ pub fn create(link: &Path, exe: &Path, icon: &Path) -> io::Result<()> {
         .env("AGENT_STATUS_LINK", link)
         .env("AGENT_STATUS_EXE", exe)
         .env("AGENT_STATUS_ICON", icon)
+        .env("AGENT_STATUS_TEXT", tr("Status und Freigaben für Claude-Sitzungen", "Status and approvals for Claude sessions"))
         .output()?;
     if output.status.success() && link.exists() {
         return Ok(());
     }
-    Err(io::Error::other(format!("Verknüpfung nicht angelegt: {}", String::from_utf8_lossy(&output.stderr).trim())))
+    Err(io::Error::other(format!(
+        "{}: {}",
+        tr("Verknüpfung nicht angelegt", "Shortcut not created"),
+        String::from_utf8_lossy(&output.stderr).trim()
+    )))
 }
 
 /// Removes shortcut and icon file. Returns whether there was a shortcut.

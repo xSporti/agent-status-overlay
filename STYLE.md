@@ -2,7 +2,7 @@
 
 Look of the overlay: iOS notifications in dark mode. Neutral graphite, one accent color, subtle glass.
 The values live in [theme.rs](crates/overlay/src/theme.rs). If code and this document differ, the code wins and the
-document gets updated. UI texts are German.
+document gets updated. UI texts exist in German and English, written side by side with `tr(german, english)`.
 
 ## Principles
 
@@ -70,7 +70,7 @@ New UI uses these functions from `theme.rs` instead of setting its own colors or
 |---|---|
 | `level`, `gauge` | Color and numbered ring for limits: normal, orange from 75 %, red from 90 %. Name and reset in the tooltip |
 | `card` | One card per session. `alert` only when it is the user's turn. No card inside a card |
-| `button` | `main` only for the main action. It sits left, "Ablehnen" (deny) right, both equally wide |
+| `button` | `main` only for the main action. It sits left, "Deny" right, both equally wide |
 | `choice` | The whole row is clickable, check mark on the right. Same look for single and multiple choice |
 | `field` | Single-line input field with a hint |
 | `icon` | Drawn symbol, 1.5 px line. Surface only on hover. Needs a name and a tooltip |
@@ -85,8 +85,7 @@ New UI uses these functions from `theme.rs` instead of setting its own colors or
 
 The preview only answers: what is it about, and what is happening now? Everything else is behind a click or hover.
 
-- **Sentences instead of raw data.** Claude's own words and descriptions before commands and paths: "Liest theme.rs"
-  (reading theme.rs).
+- **Sentences instead of raw data.** Claude's own words and descriptions before commands and paths: "Reading theme.rs".
 - **Preview:** title, age and at most one line. Working: current step. Finished: result or open question.
 - **Details:** the latest steps, the task, then status, project, program and context. Only one session is open.
 - **Done:** title and age only. One more line while a follow-up question is fresh.
@@ -116,5 +115,6 @@ Only the window is glass. Cards get no blur of their own.
 
 1. `cargo test -p agent-status-overlay` checks behavior and contrast. Add new color pairs to the test in `theme.rs`.
 2. `cargo run --example gallery -- <scene>` shows sample data. Scenes: `permission`, `question`, `plan`, `status`.
-   Add `solid` to run without blur, `open` to include the details of the working session.
+   Add `solid` to run without blur, `open` to include the details of the working session, `english` for the English
+   texts.
 3. Look at it over a light and a dark background.

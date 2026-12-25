@@ -3,6 +3,7 @@
 
 use crate::window::{Window, wide};
 use agent_status_core::icon;
+use agent_status_core::language::{self, Language, tr};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -16,6 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub enum Event {
     Show,
     Hide,
+    Language(Language),
     Quit,
 }
 
@@ -33,6 +35,8 @@ const CLICKED: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 const TOGGLE_ITEM: usize = 1;
 const QUIT_ITEM: usize = 2;
+const GERMAN_ITEM: usize = 3;
+const ENGLISH_ITEM: usize = 4;
 
 /// Adds the icon and reports clicks until the process ends.
 pub fn start(overlay: Window, send: impl Fn(Event) + Send + Sync + 'static) {
@@ -120,6 +124,8 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
             WM_LBUTTONUP => toggle(),
             WM_RBUTTONUP => match unsafe { menu(window, tray.overlay.is_visible()) } {
                 TOGGLE_ITEM => toggle(),
+                GERMAN_ITEM => (tray.send)(Event::Language(Language::German)),
+                ENGLISH_ITEM => (tray.send)(Event::Language(Language::English)),
                 QUIT_ITEM => (tray.send)(Event::Quit),
                 _ => {}
             },
@@ -134,11 +140,19 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 
 /// Opens the menu at the mouse and returns the chosen item, 0 for none.
 unsafe fn menu(window: HWND, visible: bool) -> usize {
-    // SAFETY: the menu lives until DestroyMenu, the strings are copied.
+    // SAFETY: the menu lives until DestroyMenu, which takes the submenu along. The strings are copied.
     unsafe {
         let menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, TOGGLE_ITEM, wide(if visible { "Verstecken" } else { "Anzeigen" }).as_ptr());
-        AppendMenuW(menu, MF_STRING, QUIT_ITEM, wide("Beenden").as_ptr());
+        let toggle = if visible { tr("Verstecken", "Hide") } else { tr("Anzeigen", "Show") };
+        AppendMenuW(menu, MF_STRING, TOGGLE_ITEM, wide(toggle).as_ptr());
+        // Named in both languages, so that everyone finds the way back.
+        let languages = CreatePopupMenu();
+        AppendMenuW(languages, MF_STRING, GERMAN_ITEM, wide("Deutsch").as_ptr());
+        AppendMenuW(languages, MF_STRING, ENGLISH_ITEM, wide("English").as_ptr());
+        let current = if language::current() == Language::German { GERMAN_ITEM } else { ENGLISH_ITEM };
+        CheckMenuRadioItem(languages, GERMAN_ITEM as u32, ENGLISH_ITEM as u32, current as u32, MF_BYCOMMAND);
+        AppendMenuW(menu, MF_POPUP, languages as usize, wide("Sprache / Language").as_ptr());
+        AppendMenuW(menu, MF_STRING, QUIT_ITEM, wide(tr("Beenden", "Quit")).as_ptr());
         SetMenuDefaultItem(menu, TOGGLE_ITEM as u32, 0);
         let mut mouse = POINT { x: 0, y: 0 };
         GetCursorPos(&mut mouse);

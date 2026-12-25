@@ -5,6 +5,7 @@ mod cli;
 use agent_status_core::broker::{Broker, default_pipe};
 use agent_status_core::chime::{Chime, Watch};
 use agent_status_core::config::Config;
+use agent_status_core::language::{self, Language, tr};
 use agent_status_core::snapshot::{Card, Collector, State};
 use agent_status_core::usage::{self, Refresher, Usage};
 use agent_status_core::{claude_dir, now_ms};
@@ -44,6 +45,7 @@ struct App {
 }
 
 fn main() -> ExitCode {
+    language::set(Config::load().language.unwrap_or_else(Language::of_windows));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if !args.is_empty() {
@@ -60,14 +62,17 @@ fn overlay() {
         Ok(broker) => broker,
         // Started again, for example from the start menu: bring up the running one.
         Err(_) if tray::show_running() => return,
-        Err(error) => return window::error_box(&format!("Start nicht möglich, läuft das Overlay schon?\n\n{error}")),
+        Err(error) => return window::error_box(&format!(
+            "{}\n\n{error}",
+            tr("Start nicht möglich, läuft das Overlay schon?", "Cannot start. Is the overlay already running?")
+        )),
     };
     // Starting the program is all it takes to set it up. A development build leaves the
     // installed hook alone. In the background, because the shortcut takes a moment.
     if !cfg!(debug_assertions) {
         std::thread::spawn(|| {
             if let Err(error) = cli::setup() {
-                window::error_box(&format!("Einrichten nicht möglich:\n\n{error}"));
+                window::error_box(&format!("{}:\n\n{error}", tr("Einrichten nicht möglich", "Setup failed")));
             }
         });
     }
@@ -97,7 +102,7 @@ impl App {
         worker: Sender<Wake>,
         woken: Receiver<Wake>,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let RawWindowHandle::Win32(handle) = cc.window_handle()?.as_raw() else { return Err("kein Win32-Fenster".into()) };
+        let RawWindowHandle::Win32(handle) = cc.window_handle()?.as_raw() else { return Err(tr("kein Win32-Fenster", "no Win32 window").into()) };
         let window = Window::new(handle.hwnd.get());
         theme::fonts(&cc.egui_ctx);
         theme::style(&cc.egui_ctx);
@@ -154,6 +159,12 @@ fn work(ctx: &egui::Context, shared: &Shared, broker: &Broker, window: Window, n
             }
             Ok(Wake::Tray(tray::Event::Show)) => chosen = Some(true),
             Ok(Wake::Tray(tray::Event::Hide)) => chosen = Some(false),
+            Ok(Wake::Tray(tray::Event::Language(language))) => {
+                language::set(language);
+                collector.retell();
+                config.language = Some(language);
+                let _ = config.save();
+            }
             Ok(Wake::Tray(tray::Event::Quit)) => {
                 // A hidden window gets no frames, so it would never see a close command.
                 tray::remove();

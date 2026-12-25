@@ -4,6 +4,7 @@
 //! lines as heartbeat. A failed write means the hook is gone, for example
 //! because the user answered in VS Code.
 
+use crate::language::tr;
 use crate::now_ms;
 use crate::owner;
 use crate::protocol::{Decision, Pending};
@@ -150,14 +151,14 @@ fn connect(pipe: &str) -> io::Result<File> {
     const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
     // Separators could lead out of the local pipe folder, even to another computer.
     if pipe.contains(['\\', '/']) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "ungültiger Pipe-Name"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("ungültiger Pipe-Name", "invalid pipe name")));
     }
     let path = format!(r"\\.\pipe\{pipe}");
     let mut tries = 0;
     loop {
         match OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&path) {
             Ok(file) if !owner::is_trusted(&file) => {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Pipe gehört einem anderen Nutzer"));
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, tr("Pipe gehört einem anderen Nutzer", "Pipe belongs to another user")));
             }
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 40 => {
                 tries += 1;

@@ -1,4 +1,5 @@
 use agent_status_core::broker::{self, Broker};
+use agent_status_core::language::tr;
 use agent_status_core::protocol::{Decision, Kind, Pending, suggestion_label};
 use agent_status_core::snapshot::{Card, Collector, Keep, State};
 use agent_status_core::{claude_dir, config::Config, install, now_ms, shortcut};
@@ -8,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
-const HELP: &str = "agent-status: Status und Freigaben für Claude-Sitzungen
+const HELP_GERMAN: &str = "agent-status: Status und Freigaben für Claude-Sitzungen
 
   (ohne Befehl)              Hook einrichten und das Overlay starten
   status                     aktive und kürzlich fertige Sitzungen
@@ -24,6 +25,22 @@ Testbetrieb ohne Overlay:
   deny <id> [grund]          ablehnen
   answer <id> <antwort>...   Fragen beantworten, eine Antwort pro Frage";
 
+const HELP_ENGLISH: &str = "agent-status: status and approvals for Claude sessions
+
+  (no command)               set up the hook and start the overlay
+  status                     active and recently finished sessions
+  watch                      like status, continuously
+  install | uninstall        create or remove the hook in ~/.claude/settings.json
+                             and the Start menu entry
+  hook                       called by Claude Code
+
+Test mode without the overlay:
+  serve                      start a broker with remote control
+  pending                    open requests
+  allow <id> [no]            allow, with no also apply suggestion no
+  deny <id> [reason]         deny
+  answer <id> <answer>...    answer questions, one answer per question";
+
 /// Runs one command. Without arguments the program is the overlay instead.
 pub fn main(args: &[&str]) -> ExitCode {
     // A program without a console of its own writes to the one it was called from. The hook
@@ -34,7 +51,7 @@ pub fn main(args: &[&str]) -> ExitCode {
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Fehler: {error}");
+            eprintln!("{}: {error}", tr("Fehler", "Error"));
             ExitCode::FAILURE
         }
     }
@@ -64,7 +81,7 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
         }
         ["serve"] => {
             let broker = Broker::start(&pipe, true, || {})?;
-            println!("Testbetrieb auf {pipe}");
+            println!("{} {pipe}", tr("Testbetrieb auf", "Test mode on"));
             let collector = Collector::new(claude_dir());
             loop {
                 broker.reconcile(&collector.sessions());
@@ -78,25 +95,26 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
         ["answer", id, answers @ ..] => {
             let wanted: u64 = id.parse()?;
             let pending = broker::remote_list(&pipe)?;
-            let request = pending.iter().find(|p| p.id == wanted).ok_or("Anfrage nicht gefunden")?;
-            let Kind::Question(questions) = request.kind() else { return Err("Anfrage ist keine Frage".into()) };
+            let request = pending.iter().find(|p| p.id == wanted).ok_or(tr("Anfrage nicht gefunden", "Request not found"))?;
+            let Kind::Question(questions) = request.kind() else { return Err(tr("Anfrage ist keine Frage", "Request is not a question").into()) };
             if questions.len() != answers.len() {
-                return Err(format!("{} Antworten erwartet", questions.len()).into());
+                let count = questions.len();
+                return Err(tr(format!("{count} Antworten erwartet"), format!("{count} answers expected")).into());
             }
             let answers = questions.into_iter().map(|q| q.question).zip(answers.iter().map(|a| a.to_string()));
             decide(&pipe, id, Decision::Answer(answers.collect()))?;
         }
         ["install"] => {
             report(setup()?);
-            println!("Startmenü: agent-status");
+            println!("{}: agent-status", tr("Startmenü", "Start menu"));
         }
         ["uninstall"] => {
             report(install::apply(&claude_dir().join("settings.json"), None)?);
             if shortcut::remove(&shortcut::start_menu(), &icon_file())? {
-                println!("Startmenü-Eintrag entfernt.");
+                println!("{}", tr("Startmenü-Eintrag entfernt.", "Start menu entry removed."));
             }
         }
-        _ => println!("{HELP}"),
+        _ => println!("{}", tr(HELP_GERMAN, HELP_ENGLISH)),
     }
     Ok(())
 }
@@ -105,7 +123,7 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
 /// or None if the hook was already right.
 pub fn setup() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     let program = std::env::current_exe()?;
-    let exe = program.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
+    let exe = program.to_str().ok_or(tr("Programmpfad ist kein gültiges Unicode", "Program path is not valid Unicode"))?.replace('\\', "/");
     let backup = install::apply(&claude_dir().join("settings.json"), Some(&exe))?;
     shortcut::create(&shortcut::start_menu(), &program, &icon_file())?;
     Ok(backup)
@@ -117,8 +135,8 @@ fn icon_file() -> PathBuf {
 
 fn report(backup: Option<PathBuf>) {
     match backup {
-        Some(path) => println!("Hook geändert. Backup: {}", path.display()),
-        None => println!("Hook: nichts zu ändern."),
+        Some(path) => println!("{} Backup: {}", tr("Hook geändert.", "Hook changed."), path.display()),
+        None => println!("{}", tr("Hook: nichts zu ändern.", "Hook: nothing to change.")),
     }
 }
 
@@ -127,7 +145,11 @@ fn decide(pipe: &str, id: &str, decision: Decision) -> Result<(), Box<dyn std::e
         println!("ok");
         Ok(())
     } else {
-        Err("Nicht angenommen: Anfrage erledigt, Antwort unpassend oder kein Testbetrieb".into())
+        Err(tr(
+            "Nicht angenommen: Anfrage erledigt, Antwort unpassend oder kein Testbetrieb",
+            "Not accepted: request already settled, answer does not fit or no test mode",
+        )
+        .into())
     }
 }
 
@@ -146,17 +168,24 @@ macro_rules! say {
 
 fn print_cards(cards: &[Card]) {
     if cards.is_empty() {
-        say!("Keine aktive Sitzung.");
+        say!("{}", tr("Keine aktive Sitzung.", "No active session."));
     }
     for card in cards {
         let state = match card.state {
-            State::Waiting => "WARTET",
-            State::Working => "ARBEITET",
-            State::Finished | State::Done => "FERTIG",
+            State::Waiting => tr("WARTET", "WAITING"),
+            State::Working => tr("ARBEITET", "WORKING"),
+            State::Finished | State::Done => tr("FERTIG", "FINISHED"),
         };
         let seconds = card.since_ms / 1000;
-        say!("{state:<9} {} ({}, {}) seit {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
-        for (label, text) in [("Prompt", &card.prompt), ("Claude", &card.text), ("Frage", &card.question), ("Jetzt", &card.action), ("Wartet auf", &card.waiting_for)] {
+        let since = tr("seit", "for");
+        say!("{state:<9} {} ({}, {}) {since} {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
+        for (label, text) in [
+            ("Prompt", &card.prompt),
+            ("Claude", &card.text),
+            (tr("Frage", "Question"), &card.question),
+            (tr("Jetzt", "Now"), &card.action),
+            (tr("Wartet auf", "Waiting for"), &card.waiting_for),
+        ] {
             if let Some(text) = text {
                 say!("          {label}: {text}");
             }

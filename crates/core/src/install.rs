@@ -1,5 +1,6 @@
 //! Adds or removes our hook in Claude's settings without touching anything else.
 
+use crate::language::tr;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,14 +19,14 @@ fn is_ours(hook: &Value) -> bool {
 /// Returns the settings with our hook set to `exe`, or removed if `exe` is None.
 pub fn merge(mut settings: Value, exe: Option<&str>) -> io::Result<Value> {
     let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("settings.json: {what}"));
-    let root = settings.as_object_mut().ok_or_else(|| invalid("kein JSON-Objekt"))?;
+    let root = settings.as_object_mut().ok_or_else(|| invalid(tr("kein JSON-Objekt", "not a JSON object")))?;
     if exe.is_none() && !root.contains_key("hooks") {
         return Ok(settings);
     }
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
-    let hooks = hooks.as_object_mut().ok_or_else(|| invalid("\"hooks\" ist kein Objekt"))?;
+    let hooks = hooks.as_object_mut().ok_or_else(|| invalid(tr("\"hooks\" ist kein Objekt", "\"hooks\" is not an object")))?;
     let groups = hooks.entry("PermissionRequest").or_insert_with(|| json!([]));
-    let groups = groups.as_array_mut().ok_or_else(|| invalid("\"PermissionRequest\" ist keine Liste"))?;
+    let groups = groups.as_array_mut().ok_or_else(|| invalid(tr("\"PermissionRequest\" ist keine Liste", "\"PermissionRequest\" is not a list")))?;
     groups.retain_mut(|group| match group["hooks"].as_array_mut() {
         Some(list) => {
             let before = list.len();
