@@ -13,7 +13,19 @@ Design and decisions: [PLAN.md](PLAN.md). Look: [STYLE.md](STYLE.md) (both in Ge
 - [Rust](https://rustup.rs) (current stable version, MSVC toolchain). If the Visual Studio Build Tools with
   `Desktop development with C++` are missing, `rustup-init` offers to install them.
 
-There are no prebuilt downloads, you build it yourself.
+Git and Rust are only needed if you build it yourself.
+
+## Download
+
+1. Download the ZIP from [Releases](https://github.com/xSporti/agent-status-overlay/releases/latest).
+2. Extract it to `%LOCALAPPDATA%\Programs\agent-status`.
+3. Set `$target` in PowerShell, then continue with steps 3 to 5 of [Setup](#setup):
+
+```powershell
+$target = "$env:LOCALAPPDATA\Programs\agent-status"
+```
+
+The exe files are not signed, so Windows SmartScreen may warn on first start.
 
 ## Setup
 
@@ -143,4 +155,4 @@ python tests/e2e.py    # against real Claude Code, uses a few Haiku tokens
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): you may use, modify and share it for noncommercial purposes, not commercially.
+[MIT](LICENSE)
