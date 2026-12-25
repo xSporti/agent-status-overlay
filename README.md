@@ -1,23 +1,25 @@
 # agent-status
 
-Overlay für Windows: zeigt den Status aller Claude-Code-Sitzungen (VS Code, CLI, Desktop) und
-beantwortet Freigaben, Fragen und Pläne per Klick. Aufbau und Entscheidungen: [PLAN.md](PLAN.md). Aussehen: [STYLE.md](STYLE.md).
+Overlay for Windows: shows the status of all Claude Code sessions (VS Code, CLI, Desktop) and answers permission
+requests, questions and plans with a click. The user interface is in German.
 
-## Voraussetzungen
+Design and decisions: [PLAN.md](PLAN.md). Look: [STYLE.md](STYLE.md) (both in German).
 
-- Windows 10 oder 11
-- [Claude Code](https://claude.com/claude-code), angemeldet (VS-Code-Erweiterung, CLI oder Desktop)
+## Requirements
+
+- Windows 10 or 11
+- [Claude Code](https://claude.com/claude-code), signed in (VS Code extension, CLI or Desktop)
 - [Git](https://git-scm.com/download/win)
-- [Rust](https://rustup.rs) (aktuelle stabile Version, MSVC-Toolchain). Fehlen die Visual Studio Build Tools mit
-  `Desktopentwicklung mit C++`, bietet `rustup-init` die Installation an.
+- [Rust](https://rustup.rs) (current stable version, MSVC toolchain). If the Visual Studio Build Tools with
+  `Desktop development with C++` are missing, `rustup-init` offers to install them.
 
-Fertige Downloads gibt es nicht, du baust selbst.
+There are no prebuilt downloads, you build it yourself.
 
-## Einrichten
+## Setup
 
-Alle Befehle in PowerShell.
+Run all commands in PowerShell.
 
-**1. Holen und bauen**
+**1. Clone and build**
 
 ```powershell
 git clone https://github.com/xSporti/agent-status-overlay.git
@@ -25,119 +27,120 @@ cd agent-status-overlay
 cargo build --release
 ```
 
-**2. An einen festen Ort kopieren**
+**2. Copy to a permanent location**
 
-So kannst du den Quellordner später verschieben oder `cargo clean` ausführen, ohne dass etwas kaputtgeht.
-
-```powershell
-$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
-New-Item -ItemType Directory -Force $ziel | Out-Null
-Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $ziel
-```
-
-**3. Hook eintragen und starten**
+This way you can later move the source folder or run `cargo clean` without breaking anything.
 
 ```powershell
-& "$ziel\agent-status.exe" install
-& "$ziel\agent-status-overlay.exe"
+$target = "$env:LOCALAPPDATA\Programs\agent-status"
+New-Item -ItemType Directory -Force $target | Out-Null
+Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $target
 ```
 
-`install` trägt den Hook für Freigaben in `~/.claude/settings.json` ein (vorhandene Datei wird vorher gesichert) und
-legt den Startmenü-Eintrag `agent-status` an. Beides zeigt auf den Ordner der exe, mit der `install` lief.
-
-**4. Autostart einschalten**
+**3. Add the hook and start**
 
 ```powershell
-Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status -Value "`"$ziel\agent-status-overlay.exe`""
+& "$target\agent-status.exe" install
+& "$target\agent-status-overlay.exe"
 ```
 
-Ab der nächsten Anmeldung startet das Overlay von selbst. Wieder ausschalten:
+`install` adds the hook for permission requests to `~/.claude/settings.json` (an existing file is backed up first) and
+creates the Start menu entry `agent-status`. Both point to the folder of the exe that ran `install`.
+
+**4. Enable autostart**
+
+```powershell
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status -Value "`"$target\agent-status-overlay.exe`""
+```
+
+The overlay now starts by itself at the next sign-in. To turn that off again:
 
 ```powershell
 Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
 ```
 
-**5. Prüfen**
+**5. Check**
 
-Starte eine neue Claude-Code-Sitzung und gib ihr einen Auftrag. Das Overlay erscheint und zeigt sie an.
-Solange keine Sitzung läuft, bleibt es unsichtbar. Das Tray-Symbol (eventuell hinter dem Pfeil `^`) zeigt es trotzdem.
+Start a new Claude Code session and give it a task. The overlay appears and shows it.
+While no session is running, it stays hidden. The tray icon (possibly behind the `^` arrow) shows it anyway.
 
-Das Overlay liegt standardmäßig auf `\\.\DISPLAY2`, ohne diesen auf einem anderen Nebenmonitor, sonst auf dem
-einzigen Monitor. Mit den Pfeilen `‹` und `›` oder durch Ziehen verschiebst du es.
+By default the overlay sits on `\\.\DISPLAY2`, without that one on another secondary monitor, otherwise on the only
+monitor. Move it with the `‹` and `›` arrows or by dragging.
 
-## Aktualisieren
+## Update
 
-Zuerst das Overlay über das Tray-Symbol beenden (Rechtsklick, `Beenden`), sonst lässt sich die exe nicht
-überschreiben. Dann im Quellordner:
+First quit the overlay through the tray icon (right click, `Beenden`), otherwise the exe cannot be overwritten. Then,
+in the source folder:
 
 ```powershell
 git pull
 cargo build --release
-$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
-Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $ziel
-& "$ziel\agent-status.exe" install
-& "$ziel\agent-status-overlay.exe"
+$target = "$env:LOCALAPPDATA\Programs\agent-status"
+Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $target
+& "$target\agent-status.exe" install
+& "$target\agent-status-overlay.exe"
 ```
 
-## Entfernen
+## Uninstall
 
-Overlay über das Tray-Symbol beenden, dann:
+Quit the overlay through the tray icon, then:
 
 ```powershell
-$ziel = "$env:LOCALAPPDATA\Programs\agent-status"
-& "$ziel\agent-status.exe" uninstall   # Hook und Startmenü-Eintrag
+$target = "$env:LOCALAPPDATA\Programs\agent-status"
+& "$target\agent-status.exe" uninstall   # hook and Start menu entry
 Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
-Remove-Item -Recurse $ziel
-Remove-Item -Recurse "$env:APPDATA\agent-status"   # Einstellungen und Verlauf
+Remove-Item -Recurse $target
+Remove-Item -Recurse "$env:APPDATA\agent-status"   # settings and history
 ```
 
-## Verhalten
+## Behavior
 
-- Das Tray-Symbol zeigt oder versteckt das Overlay per Linksklick, auch wenn keine Sitzung läuft.
-  Rechtsklick: `Anzeigen`/`Verstecken` und `Beenden`. Windows legt neue Symbole zuerst hinter den Pfeil `^`.
-- Verstecktes bleibt versteckt, bis du es wieder anzeigst. Töne kommen weiter.
-- Sonst sichtbar, solange eine Sitzung arbeitet, wartet oder in den letzten 24 Stunden fertig wurde.
-- Jede Sitzung zeigt Titel, Alter und eine Zeile: den aktuellen Schritt oder das Ergebnis.
-  Klick klappt die letzten Schritte, deinen Auftrag, Projekt und Kontextgröße auf.
-- Endet die Antwort mit einer Frage, steht die Sitzung als `Rückfrage` in Orange da.
-- Die Ringe oben zeigen links das 5-Stunden- und rechts das Wochenlimit in Prozent. Maus darüber zeigt Name und Zeit
-  bis zum Reset. Ab 75 % werden sie orange, ab 90 % rot. Daneben: wie viele Sitzungen warten, arbeiten und fertig sind.
-- Braucht eine Sitzung eine Eingabe, ist die ganze Karte orange. Rückfragen und fertige Sitzungen werden nach
-  30 Minuten grau und zählen nicht mehr als wartend. Offene Freigaben bleiben orange.
-- Zwei leise Töne melden, dass eine Sitzung eine Eingabe braucht, ein einzelner Ton, dass sie fertig ist.
-  Der Lautsprecher schaltet sie aus und ein.
-- `Erledigt` listet fertige Sitzungen, auch geschlossene. `Leeren` räumt auf.
-  Ist nur noch Erledigtes da, klappt das Overlay zur Leiste ein.
-- Ohne laufendes Overlay fragt Claude wie gewohnt in VS Code.
-- VS Code und Overlay zeigen dieselbe Anfrage. Die erste Antwort gilt.
-- Leiste ziehen verschiebt das Fenster, die Pfeile `‹` und `›` schieben es auf den Monitor links oder rechts. Beides wird gespeichert.
+- A left click on the tray icon shows or hides the overlay, even when no session is running.
+  Right click: `Anzeigen`/`Verstecken` (show/hide) and `Beenden` (quit). Windows puts new icons behind the `^` arrow at first.
+- A hidden overlay stays hidden until you show it again. Sounds still play.
+- Otherwise it is visible while a session is working, waiting or has finished within the last 24 hours.
+- Each session shows title, age and one line: the current step or the result.
+  A click expands the latest steps, your task, project and context size.
+- If the answer ends with a question, the session shows as `Rückfrage` (follow-up question) in orange.
+- The rings at the top show the 5-hour limit on the left and the weekly limit on the right, in percent. Hovering shows
+  the name and the time until reset. They turn orange from 75 % and red from 90 %. Next to them: how many sessions are
+  waiting, working and finished.
+- If a session needs input, the whole card is orange. Follow-up questions and finished sessions turn gray after
+  30 minutes and no longer count as waiting. Open permission requests stay orange.
+- Two quiet tones mean a session needs input, a single tone means it is finished.
+  The speaker button turns them off and on.
+- `Erledigt` (done) lists finished sessions, including closed ones. `Leeren` (clear) tidies up.
+  If only done sessions are left, the overlay collapses to a bar.
+- Without a running overlay, Claude asks in VS Code as usual.
+- VS Code and the overlay show the same request. The first answer wins.
+- Dragging the bar moves the window, the `‹` and `›` arrows move it to the monitor on the left or right. Both are saved.
 
-Einstellungen: `%APPDATA%\agent-status\config.json`
+Settings: `%APPDATA%\agent-status\config.json`
 
-| Feld | Bedeutung | Standard |
+| Field | Meaning | Default |
 |---|---|---|
-| `display` | Nummer aus `\\.\DISPLAY<n>` | 2 |
-| `right`, `top` | Abstand vom rechten und oberen Rand in Pixeln | 16 |
-| `finished_minutes` | Wie lange fertige Sitzungen eine volle Karte behalten | 10 |
-| `done_hours` | Wie lange sie, ab dem Ende gerechnet, unter `Erledigt` stehen | 24 |
-| `highlight_minutes` | Wie lange Rückfragen und Fertiges farbig bleiben | 30 |
-| `usage_minutes` | Abstand, in dem die Limits abgefragt werden, solange etwas läuft (sonst sechsmal so lang). `0` schaltet ab | 5 |
-| `sound` | Töne an oder aus | `true` |
+| `display` | Number from `\\.\DISPLAY<n>` | 2 |
+| `right`, `top` | Distance from the right and top edge in pixels | 16 |
+| `finished_minutes` | How long finished sessions keep a full card | 10 |
+| `done_hours` | How long they are listed under `Erledigt`, counted from the end | 24 |
+| `highlight_minutes` | How long follow-up questions and results stay colored | 30 |
+| `usage_minutes` | Interval for fetching the limits while something is running (otherwise six times as long). `0` turns it off | 5 |
+| `sound` | Sounds on or off | `true` |
 
-Die Limits holt Claude Code selbst: Das Overlay ruft `claude -p /usage` auf (kostet keine Tokens) und liest danach
-den Zwischenspeicher in `~/.claude.json`. Anmeldedaten fasst es nicht an. Würde der Aufruf je eine Modellanfrage
-auslösen, stellt das Overlay ihn bis zum Neustart ein.
+Claude Code fetches the limits itself: the overlay calls `claude -p /usage` (costs no tokens) and then reads the cache
+in `~/.claude.json`. It does not touch your login credentials. Should the call ever trigger a model request, the overlay
+stops making it until restarted.
 
-Die erledigten Sitzungen liegen daneben in `history.json`, mit Auftrag, Anfang der letzten Antwort und den letzten
-Schritten (Beschreibungen, sonst auch Befehle).
+Finished sessions are stored next to the settings in `history.json`, with the task, the beginning of the last answer and
+the latest steps (descriptions, otherwise also commands).
 
 ## Tests
 
 ```powershell
-cargo test             # Logik, Pipe und UI ohne Fenster
-python tests/e2e.py    # gegen echtes Claude Code, verbraucht wenige Haiku-Tokens
+cargo test             # logic, pipe and UI without a window
+python tests/e2e.py    # against real Claude Code, uses a few Haiku tokens
 ```
 
-## Lizenz
+## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): Nutzen, ändern und weitergeben ist für nicht-kommerzielle Zwecke erlaubt, kommerziell nicht.
+[PolyForm Noncommercial 1.0.0](LICENSE.md): you may use, modify and share it for noncommercial purposes, not commercially.
