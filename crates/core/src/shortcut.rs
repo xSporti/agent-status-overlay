@@ -24,7 +24,10 @@ pub fn create(link: &Path, exe: &Path, icon: &Path) -> io::Result<()> {
         $link.IconLocation = $env:AGENT_STATUS_ICON + ',0'
         $link.Description = 'Status und Freigaben für Claude-Sitzungen'
         $link.Save()";
-    let output = Command::new("powershell.exe")
+    // The full path, because a bare name would first be looked up beside our own program,
+    // for example in the downloads folder.
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+    let output = Command::new(system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("AGENT_STATUS_LINK", link)
         .env("AGENT_STATUS_EXE", exe)

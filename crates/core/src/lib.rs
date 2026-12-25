@@ -4,6 +4,7 @@ pub mod config;
 pub mod history;
 pub mod icon;
 pub mod install;
+mod owner;
 pub mod protocol;
 pub mod registry;
 pub mod shortcut;

@@ -136,9 +136,17 @@ fn collect(collector: &mut Collector, pending: &[Pending]) -> Vec<Card> {
     collector.cards(&sessions, pending, now_ms(), Keep { done_ms: 0, ..Config::load().keep() })
 }
 
+/// Prints a line without control characters. The texts come from sessions and could otherwise
+/// send commands to the terminal.
+macro_rules! say {
+    ($($part:tt)*) => {
+        println!("{}", format!($($part)*).replace(char::is_control, " "))
+    };
+}
+
 fn print_cards(cards: &[Card]) {
     if cards.is_empty() {
-        println!("Keine aktive Sitzung.");
+        say!("Keine aktive Sitzung.");
     }
     for card in cards {
         let state = match card.state {
@@ -147,27 +155,27 @@ fn print_cards(cards: &[Card]) {
             State::Finished | State::Done => "FERTIG",
         };
         let seconds = card.since_ms / 1000;
-        println!("{state:<9} {} ({}, {}) seit {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
+        say!("{state:<9} {} ({}, {}) seit {}:{:02}", card.title, card.project, card.source, seconds / 60, seconds % 60);
         for (label, text) in [("Prompt", &card.prompt), ("Claude", &card.text), ("Frage", &card.question), ("Jetzt", &card.action), ("Wartet auf", &card.waiting_for)] {
             if let Some(text) = text {
-                println!("          {label}: {text}");
+                say!("          {label}: {text}");
             }
         }
         for agent in &card.subagents {
-            println!("          Agent {}: {} | {}", agent.kind, agent.description, agent.step.as_deref().unwrap_or("-"));
+            say!("          Agent {}: {} | {}", agent.kind, agent.description, agent.step.as_deref().unwrap_or("-"));
         }
     }
 }
 
 fn print_pending(pending: &Pending) {
-    println!("#{} {}", pending.id, pending.summary());
+    say!("#{} {}", pending.id, pending.summary());
     if let Kind::Question(questions) = pending.kind() {
         for question in questions {
             let labels: Vec<_> = question.options.iter().map(|option| option.label.as_str()).collect();
-            println!("   {} [{}]", question.question, labels.join(" | "));
+            say!("   {} [{}]", question.question, labels.join(" | "));
         }
     }
     for (index, suggestion) in pending.suggestions.iter().enumerate() {
-        println!("   ({index}) {}", suggestion_label(suggestion));
+        say!("   ({index}) {}", suggestion_label(suggestion));
     }
 }

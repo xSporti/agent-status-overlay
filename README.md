@@ -42,6 +42,8 @@ Copy-Item target\release\agent-status.exe $target
 & "$target\agent-status.exe"
 ```
 
+To publish an exe, build it with `scripts\release.ps1`. It keeps your local paths and user name out of the file.
+
 ## Autostart
 
 ```powershell

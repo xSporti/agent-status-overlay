@@ -158,7 +158,9 @@ fn ask_claude() -> Option<String> {
 fn find_claude() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let npm = r"node_modules\@anthropic-ai\claude-code\bin\claude.exe";
-    let mut known = std::env::split_paths(&path).flat_map(|dir| [dir.join("claude.exe"), dir.join(npm)]);
+    // Empty or relative entries would run a claude.exe from whatever folder we were started in.
+    let folders = std::env::split_paths(&path).filter(|dir| dir.is_absolute());
+    let mut known = folders.flat_map(|dir| [dir.join("claude.exe"), dir.join(npm)]);
     known.find(|file| file.is_file()).or_else(|| {
         let extensions = PathBuf::from(std::env::var_os("USERPROFILE")?).join(r".vscode\extensions");
         std::fs::read_dir(extensions)

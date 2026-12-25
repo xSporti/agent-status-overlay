@@ -25,6 +25,13 @@ fn wait_for(broker: &Broker, count: usize) {
 }
 
 #[test]
+fn pipe_name_cannot_leave_the_local_pipes() {
+    for name in [r"..\UNC\host\pipe\x", "../UNC/host/pipe/x"] {
+        assert_eq!(remote_list(name).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+    }
+}
+
+#[test]
 fn parallel_requests_get_their_own_answer() {
     let pipe = pipe("parallel");
     let broker = Broker::start(&pipe, false, || {}).unwrap();

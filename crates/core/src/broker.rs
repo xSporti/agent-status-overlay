@@ -5,6 +5,7 @@
 //! because the user answered in VS Code.
 
 use crate::now_ms;
+use crate::owner;
 use crate::protocol::{Decision, Pending};
 use crate::registry::Session;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream, prelude::*};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -140,12 +142,23 @@ impl Broker {
     }
 }
 
+/// Whoever answers here approves commands. So the pipe must be local and must not belong to
+/// another user, who could take the name while no overlay is running.
 fn connect(pipe: &str) -> io::Result<File> {
     const ERROR_PIPE_BUSY: i32 = 231;
+    /// The other side may see who we are, but not act in our name.
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+    // Separators could lead out of the local pipe folder, even to another computer.
+    if pipe.contains(['\\', '/']) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "ungültiger Pipe-Name"));
+    }
     let path = format!(r"\\.\pipe\{pipe}");
     let mut tries = 0;
     loop {
-        match OpenOptions::new().read(true).write(true).open(&path) {
+        match OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&path) {
+            Ok(file) if !owner::is_trusted(&file) => {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Pipe gehört einem anderen Nutzer"));
+            }
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 40 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(25));
