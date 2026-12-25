@@ -33,8 +33,8 @@ Claude-Sitzung --PermissionRequest--> agent-status.exe hook --Named Pipe--> Brok
 ```
 
 - `crates/core`: Registry, Transkript, Snapshot, Broker, Hook-Protokoll, Installation
-- `crates/cli`: `agent-status.exe` (Hook, Status, Installation, Testbetrieb)
-- `crates/overlay`: `agent-status-overlay.exe` (UI)
+- `crates/overlay`: `agent-status.exe`, das einzige Programm. Ohne Befehl die UI (und Einrichtung), mit Befehl
+  Hook, Status, Installation und Testbetrieb
 
 ## Regeln
 

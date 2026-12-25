@@ -17,81 +17,57 @@ Git and Rust are only needed if you build it yourself.
 
 ## Download
 
-1. Download the ZIP from [Releases](https://github.com/xSporti/agent-status-overlay/releases/latest).
-2. Extract it to `%LOCALAPPDATA%\Programs\agent-status`.
-3. Set `$target` in PowerShell, then continue with steps 3 to 5 of [Setup](#setup):
+1. Download `agent-status.exe` from [Releases](https://github.com/xSporti/agent-status-overlay/releases/latest).
+2. Put it where it should stay, for example `%LOCALAPPDATA%\Programs\agent-status`.
+3. Start it.
 
-```powershell
-$target = "$env:LOCALAPPDATA\Programs\agent-status"
-```
+On every start it points the hook for permission requests in `~/.claude/settings.json` (a changed file is backed up
+first) and the Start menu entry `agent-status` at itself. New Claude Code sessions then show up in the overlay.
 
-The exe files are not signed, so Windows SmartScreen may warn on first start.
+The exe is not signed, so Windows SmartScreen may warn on first start.
 
-## Setup
+To start it at sign-in, see [Autostart](#autostart).
+
+## Build from source
 
 Run all commands in PowerShell.
-
-**1. Clone and build**
 
 ```powershell
 git clone https://github.com/xSporti/agent-status-overlay.git
 cd agent-status-overlay
 cargo build --release
+$target = "$env:LOCALAPPDATA\Programs\agent-status"
+New-Item -ItemType Directory -Force $target | Out-Null
+Copy-Item target\release\agent-status.exe $target
+& "$target\agent-status.exe"
 ```
 
-**2. Copy to a permanent location**
-
-This way you can later move the source folder or run `cargo clean` without breaking anything.
+## Autostart
 
 ```powershell
 $target = "$env:LOCALAPPDATA\Programs\agent-status"
-New-Item -ItemType Directory -Force $target | Out-Null
-Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $target
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status -Value "`"$target\agent-status.exe`""
 ```
 
-**3. Add the hook and start**
-
-```powershell
-& "$target\agent-status.exe" install
-& "$target\agent-status-overlay.exe"
-```
-
-`install` adds the hook for permission requests to `~/.claude/settings.json` (an existing file is backed up first) and
-creates the Start menu entry `agent-status`. Both point to the folder of the exe that ran `install`.
-
-**4. Enable autostart**
-
-```powershell
-Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status -Value "`"$target\agent-status-overlay.exe`""
-```
-
-The overlay now starts by itself at the next sign-in. To turn that off again:
+To turn it off again:
 
 ```powershell
 Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
 ```
 
-**5. Check**
+## First start
 
-Start a new Claude Code session and give it a task. The overlay appears and shows it.
-While no session is running, it stays hidden. The tray icon (possibly behind the `^` arrow) shows it anyway.
+The overlay stays hidden while no session is running. The tray icon (possibly behind the `^` arrow) shows it anyway.
 
-By default the overlay sits on `\\.\DISPLAY2`, without that one on another secondary monitor, otherwise on the only
-monitor. Move it with the `‹` and `›` arrows or by dragging.
+By default it sits on `\\.\DISPLAY2`, without that one on another secondary monitor, otherwise on the only monitor.
+Move it with the `‹` and `›` arrows or by dragging.
 
 ## Update
 
-First quit the overlay through the tray icon (right click, `Beenden`), otherwise the exe cannot be overwritten. Then,
-in the source folder:
+Quit the overlay through the tray icon (right click, `Beenden`), replace `agent-status.exe` and start it again.
 
-```powershell
-git pull
-cargo build --release
-$target = "$env:LOCALAPPDATA\Programs\agent-status"
-Copy-Item target\release\agent-status.exe, target\release\agent-status-overlay.exe $target
-& "$target\agent-status.exe" install
-& "$target\agent-status-overlay.exe"
-```
+Coming from 1.0.0: delete `agent-status-overlay.exe` and, if you enabled autostart, run the [Autostart](#autostart)
+command again.
 
 ## Uninstall
 
@@ -99,11 +75,13 @@ Quit the overlay through the tray icon, then:
 
 ```powershell
 $target = "$env:LOCALAPPDATA\Programs\agent-status"
-& "$target\agent-status.exe" uninstall   # hook and Start menu entry
+& "$target\agent-status.exe" uninstall | Out-Host   # hook and Start menu entry
 Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name agent-status
 Remove-Item -Recurse $target
 Remove-Item -Recurse "$env:APPDATA\agent-status"   # settings and history
 ```
+
+Commands such as `status` or `uninstall` need `| Out-Host` so that PowerShell waits for their output.
 
 ## Behavior
 

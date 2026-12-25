@@ -3,11 +3,14 @@ use agent_status_core::protocol::{Decision, Kind, Pending, suggestion_label};
 use agent_status_core::snapshot::{Card, Collector, Keep, State};
 use agent_status_core::{claude_dir, config::Config, install, now_ms, shortcut};
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
+use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
 const HELP: &str = "agent-status: Status und Freigaben für Claude-Sitzungen
 
+  (ohne Befehl)              Hook einrichten und das Overlay starten
   status                     aktive und kürzlich fertige Sitzungen
   watch                      wie status, laufend
   install | uninstall        Hook in ~/.claude/settings.json und Startmenü-Eintrag
@@ -21,10 +24,14 @@ Testbetrieb ohne Overlay:
   deny <id> [grund]          ablehnen
   answer <id> <antwort>...   Fragen beantworten, eine Antwort pro Frage";
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(&args) {
+/// Runs one command. Without arguments the program is the overlay instead.
+pub fn main(args: &[&str]) -> ExitCode {
+    // A program without a console of its own writes to the one it was called from. The hook
+    // talks through pipes and needs none.
+    if args != ["hook"] {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Fehler: {error}");
@@ -80,16 +87,8 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
             decide(&pipe, id, Decision::Answer(answers.collect()))?;
         }
         ["install"] => {
-            let program = std::env::current_exe()?;
-            let exe = program.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
-            report(install::apply(&claude_dir().join("settings.json"), Some(&exe))?);
-            let overlay = program.with_file_name("agent-status-overlay.exe");
-            if overlay.exists() {
-                shortcut::create(&shortcut::start_menu(), &overlay, &icon_file())?;
-                println!("Startmenü: agent-status");
-            } else {
-                println!("Kein Startmenü-Eintrag: {} fehlt.", overlay.display());
-            }
+            report(setup()?);
+            println!("Startmenü: agent-status");
         }
         ["uninstall"] => {
             report(install::apply(&claude_dir().join("settings.json"), None)?);
@@ -102,11 +101,21 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn icon_file() -> std::path::PathBuf {
+/// Points the hook and the start menu entry at this program. Returns the settings backup,
+/// or None if the hook was already right.
+pub fn setup() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let program = std::env::current_exe()?;
+    let exe = program.to_str().ok_or("Programmpfad ist kein gültiges Unicode")?.replace('\\', "/");
+    let backup = install::apply(&claude_dir().join("settings.json"), Some(&exe))?;
+    shortcut::create(&shortcut::start_menu(), &program, &icon_file())?;
+    Ok(backup)
+}
+
+fn icon_file() -> PathBuf {
     Config::path().with_file_name("icon.ico")
 }
 
-fn report(backup: Option<std::path::PathBuf>) {
+fn report(backup: Option<PathBuf>) {
     match backup {
         Some(path) => println!("Hook geändert. Backup: {}", path.display()),
         None => println!("Hook: nichts zu ändern."),

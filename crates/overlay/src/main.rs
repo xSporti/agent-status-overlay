@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+mod cli;
+
 use agent_status_core::broker::{Broker, default_pipe};
 use agent_status_core::chime::{Chime, Watch};
 use agent_status_core::config::Config;
@@ -13,6 +15,7 @@ use agent_status_overlay::view::{Action, View, WIDTH};
 use agent_status_overlay::window::{self, Window};
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -40,7 +43,17 @@ struct App {
     height: f32,
 }
 
-fn main() {
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if !args.is_empty() {
+        return cli::main(&args);
+    }
+    overlay();
+    ExitCode::SUCCESS
+}
+
+fn overlay() {
     let (wake, woken) = channel();
     let notify = wake.clone();
     let broker = match Broker::start(&default_pipe(), false, move || drop(notify.send(Wake::Changed))) {
@@ -49,6 +62,15 @@ fn main() {
         Err(_) if tray::show_running() => return,
         Err(error) => return window::error_box(&format!("Start nicht möglich, läuft das Overlay schon?\n\n{error}")),
     };
+    // Starting the program is all it takes to set it up. A development build leaves the
+    // installed hook alone. In the background, because the shortcut takes a moment.
+    if !cfg!(debug_assertions) {
+        std::thread::spawn(|| {
+            if let Err(error) = cli::setup() {
+                window::error_box(&format!("Einrichten nicht möglich:\n\n{error}"));
+            }
+        });
+    }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("agent-status")

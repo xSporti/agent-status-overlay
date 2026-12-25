@@ -4,12 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "agent-status"
+path = "src/main.rs"
+
 [dependencies]
 agent-status-core.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 raw-window-handle = "0.6"
-windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_UI_Shell"] }
+serde_json.workspace = true
+windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_System_Console"] }
 
 [dev-dependencies]
 egui_kittest = "0.38"
-serde_json.workspace = true

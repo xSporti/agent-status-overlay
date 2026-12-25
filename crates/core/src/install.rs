@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 
 /// The user may take hours to answer. The hook must not time out before that.
 const TIMEOUT_SECONDS: u64 = 24 * 60 * 60;
-const EXE_NAME: &str = "agent-status.exe";
+/// Start of the file name, so that a download such as `agent-status (1).exe` counts too.
+const EXE_NAME: &str = "agent-status";
 
 fn is_ours(hook: &Value) -> bool {
     let command = hook["command"].as_str().unwrap_or_default();
-    Path::new(command).file_name().is_some_and(|name| name.eq_ignore_ascii_case(EXE_NAME))
+    Path::new(command).file_stem().is_some_and(|name| name.to_string_lossy().to_ascii_lowercase().starts_with(EXE_NAME))
         && hook["args"] == json!(["hook"])
 }
 

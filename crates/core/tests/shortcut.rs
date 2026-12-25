@@ -7,7 +7,7 @@ fn shortcut_is_created_replaced_and_removed() {
     let base = folder.path().join("Jörg's $HOME & Co");
     std::fs::create_dir(&base).unwrap();
     let (link, icon) = (base.join("agent-status.lnk"), base.join("icon.ico"));
-    let exe = base.join("agent-status-overlay.exe");
+    let exe = base.join("agent-status.exe");
     std::fs::write(&exe, "").unwrap();
 
     create(&link, &exe, &icon).unwrap();
