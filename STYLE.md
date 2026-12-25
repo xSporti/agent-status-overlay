@@ -1,119 +1,120 @@
 # Style
 
-Look des Overlays: iOS-Mitteilungen im Dark Mode. Neutrales Graphit, eine Akzentfarbe, dezentes Glas.
-Die Werte stehen in [theme.rs](crates/overlay/src/theme.rs). Weichen Code und dieses Dokument ab, gilt der Code,
-und das Dokument wird angepasst.
+Look of the overlay: iOS notifications in dark mode. Neutral graphite, one accent color, subtle glass.
+The values live in [theme.rs](crates/overlay/src/theme.rs). If code and this document differ, the code wins and the
+document gets updated. UI texts are German.
 
-## Prinzipien
+## Principles
 
-1. **Ruhig.** Farbe trägt Bedeutung, nie Dekoration. Keine Farbverläufe, kein Glow, keine bunten Flächen.
-2. **Nur was den Nutzer braucht, fällt auf.** Orange heißt „du bist dran“, rot heißt „gleich ist Schluss“.
-   Nach 30 Minuten verlieren Rückfragen und Fertiges ihre Farbe. Offene Freigaben behalten sie.
-3. **Eine Hauptaktion.** Pro Anfrage gibt es genau einen blauen Button. Alles andere ist grau.
-4. **Lesbar vor schick.** Text hat mindestens 4,5:1 Kontrast, auch über einem weißen Desktop.
-5. **Still.** Keine Daueranimation. Das Overlay liegt neben der Arbeit, nicht darüber.
+1. **Calm.** Color carries meaning, never decoration. No gradients, no glow, no colorful surfaces.
+2. **Only what needs the user stands out.** Orange means "your turn", red means "almost out". After 30 minutes,
+   follow-up questions and results lose their color. Open permission requests keep it.
+3. **One main action.** Each request has exactly one blue button. Everything else is gray.
+4. **Readable before pretty.** Text has a contrast of at least 4.5:1, even over a white desktop.
+5. **Quiet.** No permanent animation. The overlay sits beside the work, not on top of it.
 
-## Farben
+## Colors
 
-Flächen sind weiße oder schwarze Schleier. So passen sie auf Glas und auf den deckenden Hintergrund.
+Surfaces are white or black veils, so they work on glass and on the opaque background.
 
-| Token | Wert | Verwendung |
+| Token | Value | Use |
 |---|---|---|
-| `GLASS` | `#1C1C1E`, 86 % | Fenster über dem weichgezeichneten Desktop |
-| `SOLID` | `#1C1C1E` | Fenster, wenn Windows keinen Blur anbietet |
-| `CARD` | Weiß, 7 % | Karte |
-| `EDGE` | Weiß, 9 % | Lichtkante der Karte, 1 px |
-| `FILL` | Weiß, 11 % | graue Buttons, Auswahlzeilen, Icon-Buttons |
-| `FILL_HOVER`, `FILL_PRESSED` | Weiß, 14 % und 7 % | Maus darüber, gedrückt |
-| `INSET` | Schwarz, 28 % | Eingabefelder, Befehle, Pläne |
-| `TEXT` | `#F5F5F7` | Titel und Inhalt |
-| `MUTED` | `#BEBEC4` | Nebeninfos auf Fenster, Karte und `INSET` |
-| `MUTED_ON_FILL` | `#E4E4E9` | Nebeninfos auf `FILL` |
-| `ACCENT` | `#0A6CE0` | Hauptbutton, Haken. Dunkler als das iOS-Blau, damit weiße Schrift lesbar bleibt |
-| `LINK` | `#84C1FF` | Links, Fokusring |
-| `WAITING` | `#FFB340` | wartet und Rückfrage: Punkt und Text |
-| `ALERT`, `ALERT_EDGE` | Orange, 15 % und 63 % | Fläche und Rand einer Karte, die eine Eingabe braucht |
-| `CRITICAL`, `CRITICAL_FILL` | `#FFADA6`, `#FF453A` | Text und Ring ab 90 % |
-| `WORKING` | `#409CFF` | arbeitet: offener Kreis. Limit-Ring im normalen Bereich |
-| `FINISHED` | `#30D158` | fertig: nur Punkt |
+| `GLASS` | `#1C1C1E`, 86 % | Window over the blurred desktop |
+| `SOLID` | `#1C1C1E` | Window when Windows offers no blur |
+| `CARD` | White, 7 % | Card |
+| `EDGE` | White, 9 % | Light edge of the card, 1 px |
+| `FILL` | White, 11 % | Gray buttons, choice rows, icon buttons |
+| `FILL_HOVER`, `FILL_PRESSED` | White, 14 % and 7 % | Hover, pressed |
+| `INSET` | Black, 28 % | Input fields, commands, plans |
+| `TEXT` | `#F5F5F7` | Titles and content |
+| `MUTED` | `#BEBEC4` | Secondary info on window, card and `INSET` |
+| `MUTED_ON_FILL` | `#E4E4E9` | Secondary info on `FILL` |
+| `ACCENT` | `#0A6CE0` | Main button, check mark. Darker than the iOS blue so white text stays readable |
+| `LINK` | `#84C1FF` | Links, focus ring |
+| `WAITING` | `#FFB340` | Waiting and follow-up question: dot and text |
+| `ALERT`, `ALERT_EDGE` | Orange, 15 % and 63 % | Surface and border of a card that needs input |
+| `CRITICAL`, `CRITICAL_FILL` | `#FFADA6`, `#FF453A` | Text and ring from 90 % |
+| `WORKING` | `#409CFF` | Working: open circle. Limit ring in the normal range |
+| `FINISHED` | `#30D158` | Finished: dot only |
 
-## Schrift
+## Type
 
-Segoe UI, für Titel und Buttons Segoe UI Semibold. SF Pro ist für Windows nicht lizenziert.
-Befehle und Pläne stehen in der Monospace-Schrift von egui.
+Segoe UI, for titles and buttons Segoe UI Semibold. SF Pro is not licensed for Windows.
+Commands and plans use egui's monospace font.
 
-| Token | Größe | Verwendung |
+| Token | Size | Use |
 |---|---|---|
-| `SIZE_BODY` | 13 | Titel, Fragen, Buttons, Felder |
-| `SIZE_SMALL` | 11,5 | Vorschau, Historie, Beschreibungen, Befehle |
-| `SIZE_GAUGE` | 10,5 | Zahl im Limit-Ring |
+| `SIZE_BODY` | 13 | Titles, questions, buttons, fields |
+| `SIZE_SMALL` | 11.5 | Preview, history, descriptions, commands |
+| `SIZE_GAUGE` | 10.5 | Number in the limit ring |
 
-## Maße
+## Dimensions
 
-| Token | Wert |
+| Token | Value |
 |---|---|
 | `RADIUS_CARD` | 16 |
-| `RADIUS_CONTROL` | 10, für Buttons, Felder, Auswahlzeilen und `INSET`-Flächen |
-| `WINDOW_MARGIN`, `CARD_MARGIN` | 10 und 14 |
-| `CARD_GAP`, `SECTION_GAP` | 8 zwischen Karten, 6 zusätzlich zwischen Abschnitten |
-| `CONTROL_HEIGHT` | 34, Mindesthöhe von Buttons und Auswahlzeilen |
-| `ICON_SIZE`, `GAUGE_SIZE` | 24 und 30 |
-| `MARK_SIZE` | 8, Statuszeichen und Spalte der Historie |
+| `RADIUS_CONTROL` | 10, for buttons, fields, choice rows and `INSET` surfaces |
+| `WINDOW_MARGIN`, `CARD_MARGIN` | 10 and 14 |
+| `CARD_GAP`, `SECTION_GAP` | 8 between cards, 6 more between sections |
+| `CONTROL_HEIGHT` | 34, minimum height of buttons and choice rows |
+| `ICON_SIZE`, `GAUGE_SIZE` | 24 and 30 |
+| `MARK_SIZE` | 8, status mark and history column |
 
-Das Fenster ist 400 breit. Seine runden Ecken und den Schatten zeichnet Windows.
+The window is 400 wide. Windows draws its rounded corners and the shadow.
 
-## Bausteine
+## Building blocks
 
-Neue Oberfläche nutzt diese Funktionen aus `theme.rs`, statt eigene Farben oder Radien zu setzen.
+New UI uses these functions from `theme.rs` instead of setting its own colors or radii.
 
-| Funktion | Regel |
+| Function | Rule |
 |---|---|
-| `level`, `gauge` | Farbe und Ring mit Zahl für Limits: normal, ab 75 % orange, ab 90 % rot. Name und Reset im Tooltip |
-| `card` | Eine Karte pro Sitzung. `alert` nur, wenn der Nutzer dran ist. Keine Karte in einer Karte |
-| `button` | `main` nur für die Hauptaktion. Sie steht links, „Ablehnen“ rechts, beide gleich breit |
-| `choice` | Ganze Zeile klickbar, Haken rechts. Gleiches Aussehen für Einzel- und Mehrfachauswahl |
-| `field` | Einzeiliges Eingabefeld mit Hinweistext |
-| `icon` | Gezeichnetes Zeichen, 1,5 px Linie. Fläche erst bei Hover. Braucht Namen und Tooltip |
-| `mark`, `count` | Statuszeichen: offener Kreis für Laufendes, sonst Punkt. Der Name steht in den Details oder im Tooltip |
-| `timeline` | Schritte an einer Linie wie in `git log --graph`, neuester oben, unten offen dein Auftrag |
-| `chevron` | Zeigt, dass eine Zeile aufklappt. Den Klick nimmt die ganze Zeile |
-| `lines` | Text mit fester Zeilenzahl, danach „…“ |
-| `row` | Klickbare Zeile: Kopf jeder Sitzung |
-| `strong`, `small` | Semibold-Text und graue Nebeninfo |
+| `level`, `gauge` | Color and numbered ring for limits: normal, orange from 75 %, red from 90 %. Name and reset in the tooltip |
+| `card` | One card per session. `alert` only when it is the user's turn. No card inside a card |
+| `button` | `main` only for the main action. It sits left, "Ablehnen" (deny) right, both equally wide |
+| `choice` | The whole row is clickable, check mark on the right. Same look for single and multiple choice |
+| `field` | Single-line input field with a hint |
+| `icon` | Drawn symbol, 1.5 px line. Surface only on hover. Needs a name and a tooltip |
+| `mark`, `count` | Status mark: open circle for running, otherwise a dot. The name is in the details or the tooltip |
+| `timeline` | Steps on a line as in `git log --graph`, newest on top, your task open at the bottom |
+| `chevron` | Shows that a row expands. The whole row takes the click |
+| `lines` | Text with a fixed number of lines, then "…" |
+| `row` | Clickable row: head of each session |
+| `strong`, `small` | Semibold text and gray secondary info |
 
-## Inhalt
+## Content
 
-Die Vorschau beantwortet nur: Worum geht es, und was ist jetzt? Alles andere steht hinter einem Klick oder Hover.
+The preview only answers: what is it about, and what is happening now? Everything else is behind a click or hover.
 
-- **Sätze statt Rohdaten.** Claudes eigene Worte und Beschreibungen vor Befehlen und Pfaden: „Liest theme.rs“.
-- **Vorschau:** Titel, Alter und höchstens eine Zeile. Arbeitet: aktueller Schritt. Fertig: Ergebnis oder offene Frage.
-- **Details:** die letzten Schritte, der Auftrag, dann Status, Projekt, Programm und Kontext. Nur eine Sitzung ist offen.
-- **Erledigt:** nur Titel und Alter. Eine Zeile mehr, solange eine Rückfrage frisch ist.
-- **Freigaben kürzen nie.** Was der Nutzer erlaubt, steht vollständig da. Claudes Beschreibung ergänzt es nur.
+- **Sentences instead of raw data.** Claude's own words and descriptions before commands and paths: "Liest theme.rs"
+  (reading theme.rs).
+- **Preview:** title, age and at most one line. Working: current step. Finished: result or open question.
+- **Details:** the latest steps, the task, then status, project, program and context. Only one session is open.
+- **Done:** title and age only. One more line while a follow-up question is fresh.
+- **Permission requests never truncate.** What the user allows is shown in full. Claude's description only adds to it.
 
-## Ton
+## Sound
 
-- Zwei Töne aufwärts: Eingabe nötig. Ein Ton: fertig. Mehr Klänge gibt es nicht.
-- Leise und kurz, 10 % Lautstärke, unter einer Sekunde. Die Töne entstehen in [sound.rs](crates/overlay/src/sound.rs).
-- Ein Ton pro Neuigkeit. Beim Start des Overlays bleibt es still.
+- Two rising tones: input needed. One tone: finished. There are no other sounds.
+- Quiet and short, 10 % volume, under a second. The tones are generated in [sound.rs](crates/overlay/src/sound.rs).
+- One sound per piece of news. Starting the overlay stays silent.
 
-## Zustände
+## States
 
-- **Hover:** Fläche etwas heller, beim Hauptbutton etwas dunkler.
-- **Gedrückt:** Fläche dunkler. Nichts bewegt oder vergrößert sich.
-- **Gesperrt:** egui blendet das Element ab. Gilt auch für die 600 ms Klicksperre nach neuen Anfragen.
-- **Fokus:** Ring in `LINK`, 1,5 px. Selbst gezeichnete Elemente brauchen ihn auch.
+- **Hover:** surface slightly lighter, main button slightly darker.
+- **Pressed:** surface darker. Nothing moves or grows.
+- **Disabled:** egui fades the element. Also applies to the 600 ms click lock after new requests.
+- **Focus:** ring in `LINK`, 1.5 px. Custom-drawn elements need it too.
 
-## Glas
+## Glass
 
-Der Blur kommt aus `Window::blur` in [window.rs](crates/overlay/src/window.rs). Der dokumentierte Windows-Effekt
-(`DWMWA_SYSTEMBACKDROP_TYPE`) wird deckend, sobald das Fenster inaktiv ist, und das ist hier der Normalfall.
-Deshalb nutzt das Overlay das undokumentierte `SetWindowCompositionAttribute`. Fehlt es, gilt `SOLID`.
-Nur das Fenster ist Glas. Karten bekommen keinen eigenen Blur.
+The blur comes from `Window::blur` in [window.rs](crates/overlay/src/window.rs). The documented Windows effect
+(`DWMWA_SYSTEMBACKDROP_TYPE`) turns opaque as soon as the window is inactive, which is the normal case here.
+So the overlay uses the undocumented `SetWindowCompositionAttribute`. If it is missing, `SOLID` applies.
+Only the window is glass. Cards get no blur of their own.
 
-## Änderungen prüfen
+## Checking changes
 
-1. `cargo test -p agent-status-overlay` prüft Verhalten und Kontrast. Neue Farbpaare im Test in `theme.rs` ergänzen.
-2. `cargo run --example gallery -- <szene>` zeigt Beispieldaten. Szenen: `permission`, `question`, `plan`, `status`.
-   Mit dem Zusatz `solid` ohne Blur, mit `open` samt Details der arbeitenden Sitzung.
-3. Über hellem und dunklem Hintergrund ansehen.
+1. `cargo test -p agent-status-overlay` checks behavior and contrast. Add new color pairs to the test in `theme.rs`.
+2. `cargo run --example gallery -- <scene>` shows sample data. Scenes: `permission`, `question`, `plan`, `status`.
+   Add `solid` to run without blur, `open` to include the details of the working session.
+3. Look at it over a light and a dark background.

@@ -3,7 +3,7 @@
 Overlay for Windows: shows the status of all Claude Code sessions (VS Code, CLI, Desktop) and answers permission
 requests, questions and plans with a click. The user interface is in German.
 
-Design and decisions: [PLAN.md](PLAN.md). Look: [STYLE.md](STYLE.md) (both in German).
+UI style guide: [STYLE.md](STYLE.md).
 
 ## Requirements
 
